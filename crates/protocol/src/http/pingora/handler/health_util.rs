@@ -79,7 +79,7 @@ pub(in crate::http) fn record_passive_health_outcome(
         return;
     }
     let upstream_failed = ctx.upstream_response_status.is_some_and(|status| status >= 500);
-    if ctx.upgrade_failure == Some(crate::http::pingora::context::UpgradeFailure::Local) && !upstream_failed {
+    if ctx.fault.is_some_and(|fault| !fault.blames_endpoint()) && !upstream_failed {
         return;
     }
 

@@ -42,7 +42,10 @@ use super::{
     span_util::record_response_span_attributes,
     upstream_peer, upstream_request, via,
 };
-use crate::http::pingora::{context::PingoraRequestCtx, metrics};
+use crate::http::{
+    exchange::ExchangeFault,
+    pingora::{context::PingoraRequestCtx, metrics},
+};
 
 // -----------------------------------------------------------------------------
 // PingoraHttpHandler
@@ -524,7 +527,7 @@ impl ProxyHttp for PingoraHttpHandler {
         // can be just a phase marker when its output exceeded the buffer cap.
         // Invalid upgrades also remain final because Pingora may already have
         // switched the downstream to opaque tunnel mode after a 101.
-        if ctx.upgrade_failure.is_some()
+        if ctx.fault.is_some_and(ExchangeFault::forbids_retry)
             || ctx.pending_rejection.is_some()
             || super::retry::streaming_writer_cannot_replay(ctx)
             || super::retry::replay_body_size(ctx) > praxis_core::config::MAX_RETRY_BODY_LIMIT_BYTES

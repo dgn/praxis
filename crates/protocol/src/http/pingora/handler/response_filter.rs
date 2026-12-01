@@ -19,10 +19,12 @@ use tracing::{error, warn};
 use super::{super::context::PingoraRequestCtx, body_util::clamp_body_mode_to_ceiling};
 #[cfg(feature = "pingora")]
 use super::{
-    super::{context::UpgradeFailure, convert::response_header_from_pingora},
+    super::convert::response_header_from_pingora,
     hop_by_hop::{self, RemoveHeader as _},
     retry_util::maybe_retry_response,
 };
+#[cfg(feature = "pingora")]
+use crate::http::exchange::ExchangeFault;
 
 // -----------------------------------------------------------------------------
 // Response Filters
@@ -57,7 +59,7 @@ pub(super) async fn execute(
         error!("upstream sent unsolicited 101 without matching request Upgrade header");
         return Err(invalid_upgrade_response(
             ctx,
-            UpgradeFailure::Upstream,
+            ExchangeFault::UpstreamUpgrade,
             "upgrade_unsolicited_101",
             "unsolicited 101 response from upstream",
         ));
@@ -66,7 +68,7 @@ pub(super) async fn execute(
     if is_upgrade_response && upstream_response.version != http::Version::HTTP_11 {
         return Err(invalid_upgrade_response(
             ctx,
-            UpgradeFailure::Upstream,
+            ExchangeFault::UpstreamUpgrade,
             "upgrade_response_invalid",
             "WebSocket switching requires HTTP/1.1",
         ));
@@ -79,7 +81,7 @@ pub(super) async fn execute(
     if let Some(Err(reason)) = upstream_handshake {
         return Err(invalid_upgrade_response(
             ctx,
-            UpgradeFailure::Upstream,
+            ExchangeFault::UpstreamUpgrade,
             "upgrade_response_invalid",
             reason,
         ));
@@ -124,7 +126,7 @@ pub(super) async fn execute(
     if is_upgrade_response && resp.status != http::StatusCode::SWITCHING_PROTOCOLS {
         return Err(invalid_upgrade_response(
             ctx,
-            UpgradeFailure::Local,
+            ExchangeFault::LocalUpgrade,
             "upgrade_response_status_modified",
             "a response filter changed the WebSocket switching status",
         ));
@@ -133,7 +135,7 @@ pub(super) async fn execute(
         if !is_upgrade_response {
             return Err(invalid_upgrade_response(
                 ctx,
-                UpgradeFailure::Local,
+                ExchangeFault::LocalUpgrade,
                 "upgrade_synthesized_101",
                 "101 response was not accepted from the upstream",
             ));
@@ -148,7 +150,7 @@ pub(super) async fn execute(
         {
             return Err(invalid_upgrade_response(
                 ctx,
-                UpgradeFailure::Local,
+                ExchangeFault::LocalUpgrade,
                 "upgrade_response_invalid",
                 "a response filter changed WebSocket negotiation",
             ));
@@ -163,7 +165,7 @@ pub(super) async fn execute(
             );
             return Err(invalid_upgrade_response(
                 ctx,
-                UpgradeFailure::Local,
+                ExchangeFault::LocalUpgrade,
                 "upgrade_requires_body_processing",
                 "WebSocket 101 conflicts with required HTTP body processing",
             ));
@@ -177,7 +179,7 @@ pub(super) async fn execute(
             );
             return Err(invalid_upgrade_response(
                 ctx,
-                UpgradeFailure::Local,
+                ExchangeFault::LocalUpgrade,
                 "upgrade_response_invalid",
                 reason,
             ));
@@ -533,12 +535,11 @@ fn header_name_fingerprint(headers: &http::HeaderMap) -> u64 {
 #[cfg(feature = "pingora")]
 fn invalid_upgrade_response(
     ctx: &mut PingoraRequestCtx,
-    source: UpgradeFailure,
+    fault: ExchangeFault,
     code: &'static str,
     reason: &'static str,
 ) -> Box<pingora_core::Error> {
-    ctx.upgrade_failure = Some(source);
-    ctx.stamp_error_type(code);
+    ctx.fail_exchange(fault, code);
     let mut error = pingora_core::Error::explain(pingora_core::ErrorType::HTTPStatus(502), reason);
     error.set_retry(false);
     error

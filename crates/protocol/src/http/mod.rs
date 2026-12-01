@@ -16,6 +16,9 @@
 /// Shared request-body size admission and rejection diagnostics.
 #[cfg(any(feature = "pingora", feature = "hyper"))]
 mod body_limit;
+/// Backend-neutral decisions about one proxied HTTP exchange.
+#[cfg(any(feature = "pingora", feature = "hyper"))]
+pub(crate) mod exchange;
 /// hyper-backed HTTP implementation: listeners, the proxy service and the
 /// admin glue.
 #[cfg(feature = "hyper")]

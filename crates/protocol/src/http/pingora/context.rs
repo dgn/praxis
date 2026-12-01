@@ -11,22 +11,13 @@ use praxis_filter::{BodyBuffer, BodyMode, FilterPipeline, Request, Response, Tru
 use tokio::sync::OwnedSemaphorePermit;
 use tracing::Span;
 
+use crate::http::exchange::ExchangeFault;
 #[cfg(feature = "pingora")]
 use crate::http::upgrade::WebSocketOffer;
 
 // -----------------------------------------------------------------------------
 // PingoraRequestCtx
 // -----------------------------------------------------------------------------
-
-/// Source of a refused protocol switch, used for retry and endpoint health.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum UpgradeFailure {
-    /// The backend sent an invalid switching response.
-    #[cfg(feature = "pingora")]
-    Upstream,
-    /// Local policy or a filter prevented an otherwise ordinary exchange.
-    Local,
-}
 
 /// Per-request context carrying filter pipeline results through Pingora hooks.
 ///
@@ -126,8 +117,8 @@ pub struct PingoraRequestCtx {
     /// bytes are raw protocol frames (e.g. `WebSocket`), not HTTP bodies.
     pub connection_upgraded: bool,
 
-    /// Final upgrade refusal, independent of the first error recorded for metrics.
-    pub(crate) upgrade_failure: Option<UpgradeFailure>,
+    /// The fault that ended this exchange, if any; see [`ExchangeFault`].
+    pub(crate) fault: Option<ExchangeFault>,
 
     /// Type-safe request-scoped extension container. Swapped into each
     /// [`HttpFilterContext`] and written back after filter execution,
@@ -640,6 +631,13 @@ impl PingoraRequestCtx {
         self.error_type.get_or_insert(error_type);
     }
 
+    /// End the exchange with `fault`, stamping `error_type` as its metric
+    /// cause unless an earlier site already recorded one.
+    pub(crate) fn fail_exchange(&mut self, fault: ExchangeFault, error_type: &'static str) {
+        self.fault = Some(fault);
+        self.stamp_error_type(error_type);
+    }
+
     /// Return the pinned pipeline, falling back to a fresh
     /// [`ArcSwap`] load when no pipeline was pinned.
     ///
@@ -677,7 +675,7 @@ impl Default for PingoraRequestCtx {
             client_http_version: None,
             cluster: None,
             connection_upgraded: false,
-            upgrade_failure: None,
+            fault: None,
             downstream_tls: false,
             peer_identity: None,
             extensions: praxis_filter::RequestExtensions::new(),

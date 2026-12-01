@@ -31,18 +31,21 @@ use super::{
     upload::Upload,
     upstream::{Outcome, after_failure, record_attempt_failure, release},
 };
-use crate::http::pingora::{
-    context::{PingoraRequestCtx, UpgradeFailure},
-    handler::{
-        health_util::ErrorOrigin,
-        hop_by_hop::{RESPONSE_HOP_BY_HOP, strip_hop_by_hop_header_map, strip_reserved_internal_header_map},
-        response_body_filter::run_response_body,
-        response_filter::{restore_http11_framing, run_response_filters, successful_connect_tunnel},
-        response_trailers,
-        retry_util::response_status_retry,
-        via::append_map_via,
+use crate::http::{
+    exchange::ExchangeFault,
+    pingora::{
+        context::PingoraRequestCtx,
+        handler::{
+            health_util::ErrorOrigin,
+            hop_by_hop::{RESPONSE_HOP_BY_HOP, strip_hop_by_hop_header_map, strip_reserved_internal_header_map},
+            response_body_filter::run_response_body,
+            response_filter::{restore_http11_framing, run_response_filters, successful_connect_tunnel},
+            response_trailers,
+            retry_util::response_status_retry,
+            via::append_map_via,
+        },
+        metrics,
     },
-    metrics,
 };
 
 // -----------------------------------------------------------------------------
@@ -292,8 +295,9 @@ fn finish_response(listener: &ListenerShared, flight: &mut Flight, session: Hype
         return Outcome::Answered(Box::new(answer(flight, session, head)));
     }
     error!("response filter attempted an unsupported protocol upgrade");
-    flight.ctx.upgrade_failure = Some(UpgradeFailure::Local);
-    flight.ctx.stamp_error_type("upgrade_synthesized_101");
+    flight
+        .ctx
+        .fail_exchange(ExchangeFault::LocalUpgrade, "upgrade_synthesized_101");
     release(&listener.connector, session, false);
     let failure = Failure::status(502, "response filter synthesized unsupported 101");
     Outcome::Failed(failure)
