@@ -42,6 +42,7 @@ pub(in crate::http) mod connect;
 /// Upstream connection established hook.
 pub(in crate::http) mod connected_to_upstream;
 /// Structured error responses for fatal proxy errors.
+#[cfg(feature = "pingora")]
 pub(in crate::http) mod fail_to_proxy;
 /// Shared hop-by-hop header stripping logic.
 #[cfg(feature = "pingora")]

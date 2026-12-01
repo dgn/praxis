@@ -23,14 +23,14 @@ use tracing::{debug, error, warn};
 
 use super::{body::ProxyBody, failure::Failure, service::Flight};
 use crate::http::{
-    exchange::headers::{RESPONSE_HOP_BY_HOP, strip_hop_by_hop_header_map, strip_reserved_internal_header_map},
+    exchange::{
+        headers::{RESPONSE_HOP_BY_HOP, strip_hop_by_hop_header_map, strip_reserved_internal_header_map},
+        reply::{ClassifiedError, format_error_response, rejection_message},
+    },
     pingora::{
         context::PingoraRequestCtx,
         convert::grpc_error_message,
-        handler::{
-            fail_to_proxy::{ProxyError as ClassifiedError, format_error_response, rejection_message},
-            request_filter::terminal_responses::{prepare_terminal_response, run_parent_terminal_body_filters},
-        },
+        handler::request_filter::terminal_responses::{prepare_terminal_response, run_parent_terminal_body_filters},
     },
 };
 
@@ -243,7 +243,7 @@ pub(super) fn failure(failure: &Failure, ctx: &PingoraRequestCtx, version: Versi
         return None;
     }
     if failure.is_timeout()
-        && let Some(deadline) = crate::http::pingora::handler::fail_to_proxy::deadline_exceeded_rejection(ctx)
+        && let Some(deadline) = crate::http::exchange::reply::deadline_exceeded_rejection(ctx)
     {
         warn!("upstream attempt cancelled by the gRPC deadline");
         return Some(grpc_rejection(&deadline, version));

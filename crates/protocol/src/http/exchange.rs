@@ -10,6 +10,7 @@
 mod fault;
 pub(crate) mod headers;
 pub(crate) mod passive_health;
+pub(crate) mod reply;
 pub(crate) mod response_head;
 pub(crate) mod response_trailers;
 pub(crate) mod retry;

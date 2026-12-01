@@ -3,32 +3,17 @@
 
 //! Structured error responses for fatal proxy errors.
 
-#[cfg(feature = "pingora")]
 use bytes::Bytes;
 use http::HeaderValue;
-#[cfg(feature = "pingora")]
 use pingora_core::ErrorType;
-#[cfg(feature = "pingora")]
 use pingora_proxy::{FailToProxy, Session};
-use praxis_filter::{ErrorResponseContext, ErrorResponseFormatterHandle, FormattedErrorResponse, Rejection};
-#[cfg(feature = "pingora")]
+use praxis_filter::{ErrorResponseFormatterHandle, FormattedErrorResponse, Rejection};
 use tracing::{debug, error, warn};
 
-use crate::http::pingora::context::PingoraRequestCtx;
-
-// -----------------------------------------------------------------------------
-// Data Types
-// -----------------------------------------------------------------------------
-
-/// Classified proxy error with HTTP status and machine-readable fields.
-pub(in crate::http) struct ProxyError {
-    /// Machine-readable error code (e.g. `upstream_connect_refused`).
-    pub(in crate::http) code: &'static str,
-    /// Human-readable error message.
-    pub(in crate::http) message: &'static str,
-    /// HTTP status code (e.g. 502, 504).
-    pub(in crate::http) status: u16,
-}
+use crate::http::{
+    exchange::reply::{ClassifiedError, deadline_rejection, format_error_response, status_title},
+    pingora::context::PingoraRequestCtx,
+};
 
 // -----------------------------------------------------------------------------
 // Public Entry Point
@@ -45,7 +30,6 @@ pub(in crate::http) struct ProxyError {
 /// response), dead downstream connections, and HEAD requests (body
 /// suppressed). Writable downstream failures (e.g. client body read
 /// timeout) receive a structured 400 response.
-#[cfg(feature = "pingora")]
 #[expect(
     clippy::large_stack_frames,
     clippy::too_many_lines,
@@ -123,7 +107,6 @@ pub(super) async fn execute(
 /// bucketed timer truncates sub-millisecond time and can fire less than one
 /// millisecond before the exact deadline. Wait only in that narrow window;
 /// a genuinely early transport timeout keeps its ordinary 504 response.
-#[cfg(feature = "pingora")]
 async fn deadline_timeout_rejection(etype: &ErrorType, ctx: &PingoraRequestCtx) -> Option<Rejection> {
     if !matches!(
         *etype,
@@ -143,7 +126,6 @@ async fn deadline_timeout_rejection(etype: &ErrorType, ctx: &PingoraRequestCtx) 
 }
 
 /// Whether this phase's own timer can explain the early deadline timeout.
-#[cfg(feature = "pingora")]
 fn should_wait_for_deadline_timeout(
     etype: &ErrorType,
     ctx: &PingoraRequestCtx,
@@ -168,38 +150,10 @@ fn should_wait_for_deadline_timeout(
     }
 }
 
-/// The gRPC `DEADLINE_EXCEEDED` response for a request whose gRPC deadline
-/// has passed; `None` when it has none or it has not passed. The caller
-/// decides that the failure was a timeout.
-#[cfg(feature = "hyper")]
-pub(in crate::http) fn deadline_exceeded_rejection(ctx: &PingoraRequestCtx) -> Option<Rejection> {
-    let deadline = ctx.extensions.get::<praxis_core::grpc::GrpcDeadline>()?;
-    if !deadline.is_expired() {
-        return None;
-    }
-    Some(deadline_rejection())
-}
-
-/// Construct the response after the exact deadline has passed.
-fn deadline_rejection() -> Rejection {
-    Rejection::status(200)
-        .with_header("content-type", "application/grpc")
-        // An HTTP/1.1 client would otherwise read this body-less 200
-        // until an EOF that keepalive never delivers.
-        .with_header("content-length", "0")
-        .with_header(
-            "grpc-status",
-            praxis_core::grpc::GrpcStatusCode::DeadlineExceeded.as_u32().to_string(),
-        )
-        .with_header("grpc-message", "deadline exceeded")
-        .preserving_keepalive()
-}
-
 /// Structured response for explicit HTTP status errors.
 ///
 /// Filter rejections typically write their own response before raising
 /// `HTTPStatus`; the double-write guard returns immediately in that case.
-#[cfg(feature = "pingora")]
 async fn handle_http_status(
     session: &mut Session,
     code: u16,
@@ -209,7 +163,7 @@ async fn handle_http_status(
     if final_response_written(session) {
         return done(code);
     }
-    let err = ProxyError {
+    let err = ClassifiedError {
         code: "proxy_status_error",
         message: status_title(code),
         status: code,
@@ -222,7 +176,6 @@ async fn handle_http_status(
 ///
 /// Crossing the error boundary releases the upstream session before response
 /// delivery. Lingering downstream cleanup runs after completion logging.
-#[cfg(feature = "pingora")]
 async fn handle_pending_rejection(
     session: &mut Session,
     rejection: Rejection,
@@ -237,21 +190,9 @@ async fn handle_pending_rejection(
 }
 
 /// Whether a client-error halt represents an expected filter rejection.
-#[cfg(feature = "pingora")]
 pub(super) fn expected_filter_rejection(error: &pingora_core::Error, ctx: &PingoraRequestCtx) -> bool {
     matches!(error.etype(), ErrorType::HTTPStatus(400..=499))
         && ctx.error_type == Some(crate::http::pingora::metrics::ERROR_TYPE_FILTER_REJECT)
-}
-
-/// The text to carry as `grpc-message` for a rejection.
-#[cfg(feature = "hyper")]
-pub(in crate::http) fn rejection_message(rejection: &Rejection) -> &str {
-    rejection
-        .body
-        .as_deref()
-        .and_then(|body| str::from_utf8(body).ok())
-        .filter(|text| !text.is_empty())
-        .unwrap_or("proxy error")
 }
 
 /// Handle a downstream-origin error.
@@ -259,7 +200,6 @@ pub(in crate::http) fn rejection_message(rejection: &Rejection) -> &str {
 /// Dead connections (write failure, read failure, closed) are silently
 /// abandoned. Writable failures (e.g. body read timeout) receive a
 /// structured 400 response, matching Pingora's default status choice.
-#[cfg(feature = "pingora")]
 async fn handle_downstream(
     session: &mut Session,
     etype: &ErrorType,
@@ -273,7 +213,7 @@ async fn handle_downstream(
     if final_response_written(session) {
         return done(400);
     }
-    let err = ProxyError {
+    let err = ClassifiedError {
         code: "downstream_request_error",
         message: "Request error",
         status: 400,
@@ -282,7 +222,6 @@ async fn handle_downstream(
 }
 
 /// Whether the downstream connection is too broken to write a response.
-#[cfg(feature = "pingora")]
 fn is_connection_dead(etype: &ErrorType) -> bool {
     matches!(
         etype,
@@ -295,10 +234,9 @@ fn is_connection_dead(etype: &ErrorType) -> bool {
 // -----------------------------------------------------------------------------
 
 /// Build and write the error response to the downstream session.
-#[cfg(feature = "pingora")]
 async fn write_error_response(
     session: &mut Session,
-    err: ProxyError,
+    err: ClassifiedError,
     formatter: Option<&ErrorResponseFormatterHandle>,
     grpc: Option<&praxis_filter::GrpcErrorMapping>,
 ) -> FailToProxy {
@@ -320,41 +258,11 @@ async fn write_error_response(
     done(err.status)
 }
 
-/// Format an error with an installed formatter or the default RFC 9457 envelope.
-pub(in crate::http) fn format_error_response(
-    err: &ProxyError,
-    formatter: Option<&ErrorResponseFormatterHandle>,
-) -> FormattedErrorResponse {
-    if let Some(formatter) = formatter {
-        let context = ErrorResponseContext::new(err.code, err.message, err.status);
-        return formatter.format(&context);
-    }
-
-    FormattedErrorResponse::new(
-        format!(
-            r#"{{"type":"about:blank","title":"{}","status":{},"detail":"{}"}}"#,
-            status_title(err.status),
-            err.status,
-            err.message,
-        ),
-        HeaderValue::from_static("application/problem+json"),
-    )
-}
-
-/// Canonical HTTP reason phrase for RFC 9457 `about:blank` titles.
-pub(in crate::http) fn status_title(status: u16) -> &'static str {
-    http::StatusCode::from_u16(status)
-        .ok()
-        .and_then(|s| s.canonical_reason())
-        .unwrap_or("Proxy Error")
-}
-
 /// Write the error response directly to the downstream session.
 ///
 /// The raw downstream writer intentionally bypasses response modules. Synthetic
 /// proxy errors must not be transformed by filters such as compression after
 /// their content length and provider envelope have been finalized.
-#[cfg(feature = "pingora")]
 async fn send_error_response(session: &mut Session, header: pingora_http::ResponseHeader, body: Bytes, is_head: bool) {
     let response_body = if is_head { Bytes::new() } else { body };
     if let Err(e) = session
@@ -367,7 +275,6 @@ async fn send_error_response(session: &mut Session, header: pingora_http::Respon
 }
 
 /// Build a response header with content-type and content-length.
-#[cfg(feature = "pingora")]
 fn build_header(status: u16, content_length: usize, content_type: HeaderValue) -> Option<pingora_http::ResponseHeader> {
     let mut header = match pingora_http::ResponseHeader::build(status, Some(3)) {
         Ok(h) => h,
@@ -397,19 +304,16 @@ fn build_header(status: u16, content_length: usize, content_type: HeaderValue) -
 // -----------------------------------------------------------------------------
 
 /// Whether a final downstream response has already been written.
-#[cfg(feature = "pingora")]
 fn final_response_written(session: &Session) -> bool {
     session.response_written().is_some_and(is_final_response)
 }
 
 /// Whether a response header blocks a later final error response.
-#[cfg(feature = "pingora")]
 pub(super) fn is_final_response(header: &pingora_http::ResponseHeader) -> bool {
     !header.status.is_informational() || header.status == http::StatusCode::SWITCHING_PROTOCOLS
 }
 
 /// Construct a `FailToProxy` result.
-#[cfg(feature = "pingora")]
 const fn done(error_code: u16) -> FailToProxy {
     FailToProxy {
         error_code,
@@ -418,14 +322,12 @@ const fn done(error_code: u16) -> FailToProxy {
 }
 
 /// Map a Pingora error type and source to a classified proxy error.
-#[cfg(feature = "pingora")]
-fn classify_error(etype: &ErrorType, source: &pingora_core::ErrorSource) -> ProxyError {
+fn classify_error(etype: &ErrorType, source: &pingora_core::ErrorSource) -> ClassifiedError {
     let (status, code, message) = classify_error_tuple(etype, source);
-    ProxyError { code, message, status }
+    ClassifiedError { code, message, status }
 }
 
 /// Error classification lookup table.
-#[cfg(feature = "pingora")]
 fn classify_error_tuple(etype: &ErrorType, source: &pingora_core::ErrorSource) -> (u16, &'static str, &'static str) {
     use pingora_core::ErrorSource::{Internal, Unset, Upstream};
     match (etype, source) {
@@ -452,7 +354,6 @@ fn classify_error_tuple(etype: &ErrorType, source: &pingora_core::ErrorSource) -
 // -----------------------------------------------------------------------------
 
 #[cfg(test)]
-#[cfg(feature = "pingora")]
 #[expect(clippy::allow_attributes, reason = "blanket test suppressions")]
 #[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
@@ -613,30 +514,8 @@ mod tests {
     }
 
     #[test]
-    fn problem_details_body_has_rfc9457_fields() {
-        let err = ProxyError {
-            code: "upstream_connect_refused",
-            message: "Upstream connection refused",
-            status: 502,
-        };
-        let response = format_error_response(&err, None);
-        let body = String::from_utf8(response.body.to_vec()).unwrap();
-        assert_eq!(
-            response.content_type,
-            HeaderValue::from_static("application/problem+json")
-        );
-        assert!(body.contains(r#""type":"about:blank""#), "body: {body}");
-        assert!(body.contains(r#""title":"Bad Gateway""#), "body: {body}");
-        assert!(body.contains(r#""status":502"#), "body: {body}");
-        assert!(
-            body.contains(r#""detail":"Upstream connection refused""#),
-            "body: {body}"
-        );
-    }
-
-    #[test]
     fn custom_formatter_receives_classified_error() {
-        let err = ProxyError {
+        let err = ClassifiedError {
             code: "upstream_connect_refused",
             message: "Upstream connection refused",
             status: 502,
@@ -653,24 +532,6 @@ mod tests {
             response.content_type,
             HeaderValue::from_static("application/vnd.praxis.test+json")
         );
-    }
-
-    #[test]
-    fn status_title_uses_canonical_reason_phrase() {
-        assert_eq!(status_title(400), "Bad Request");
-        assert_eq!(status_title(401), "Unauthorized");
-        assert_eq!(status_title(403), "Forbidden");
-        assert_eq!(status_title(413), "Payload Too Large");
-        assert_eq!(status_title(429), "Too Many Requests");
-        assert_eq!(status_title(500), "Internal Server Error");
-        assert_eq!(status_title(502), "Bad Gateway");
-        assert_eq!(status_title(503), "Service Unavailable");
-        assert_eq!(status_title(504), "Gateway Timeout");
-    }
-
-    #[test]
-    fn status_title_falls_back_for_nonstandard_codes() {
-        assert_eq!(status_title(599), "Proxy Error");
     }
 
     #[test]
@@ -905,7 +766,7 @@ mod tests {
     struct TestFormatter;
 
     impl praxis_filter::ErrorResponseFormatter for TestFormatter {
-        fn format(&self, context: &ErrorResponseContext<'_>) -> FormattedErrorResponse {
+        fn format(&self, context: &praxis_filter::ErrorResponseContext<'_>) -> FormattedErrorResponse {
             FormattedErrorResponse::new(
                 format!(r#"{{"code":"{}","status":{}}}"#, context.code, context.status),
                 HeaderValue::from_static("application/vnd.praxis.test+json"),

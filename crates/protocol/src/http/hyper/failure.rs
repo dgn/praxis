@@ -24,11 +24,8 @@ use praxis_core::{
 };
 
 use crate::http::{
-    exchange::retry::RetryOutcome,
-    pingora::{
-        handler::{fail_to_proxy::ProxyError as ClassifiedError, health_util::ErrorOrigin},
-        metrics,
-    },
+    exchange::{reply::ClassifiedError, retry::RetryOutcome},
+    pingora::{handler::health_util::ErrorOrigin, metrics},
 };
 
 // -----------------------------------------------------------------------------
@@ -350,7 +347,7 @@ impl FailureKind {
             Self::Status(status) => (
                 status,
                 "proxy_status_error",
-                crate::http::pingora::handler::fail_to_proxy::status_title(status),
+                crate::http::exchange::reply::status_title(status),
             ),
             Self::BadRequest | Self::DownstreamClosed | Self::DownstreamTimeout => {
                 (400, "downstream_request_error", "Request error")
