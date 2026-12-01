@@ -14,7 +14,7 @@ use bytes::Bytes;
 use praxis_core::config::MAX_RETRY_BODY_LIMIT_BYTES;
 use praxis_filter::FilterPipeline;
 
-use super::super::super::context::PingoraRequestCtx;
+use crate::http::pingora::context::PingoraRequestCtx;
 
 // -----------------------------------------------------------------------------
 // Body Handling
@@ -24,7 +24,7 @@ use super::super::super::context::PingoraRequestCtx;
 ///
 /// Delegates to [`FilterPipeline::selected_upstream_request_body_limit`] so the
 /// Pingora and filtered-subrequest paths share one definition of the limit.
-pub(super) fn selected_upstream_body_limit(pipeline: &FilterPipeline) -> usize {
+pub(crate) fn selected_upstream_body_limit(pipeline: &FilterPipeline) -> usize {
     pipeline.selected_upstream_request_body_limit()
 }
 
@@ -32,7 +32,7 @@ pub(super) fn selected_upstream_body_limit(pipeline: &FilterPipeline) -> usize {
 /// replay it. `should_retry` refuses any request whose transformed body is
 /// over [`MAX_RETRY_BODY_LIMIT_BYTES`], so a larger copy would only pin the
 /// body, up to the request ceiling, for the whole request.
-pub(super) fn retry_copy(chunks: &VecDeque<Bytes>, len: usize) -> Option<VecDeque<Bytes>> {
+pub(crate) fn retry_copy(chunks: &VecDeque<Bytes>, len: usize) -> Option<VecDeque<Bytes>> {
     u64::try_from(len)
         .is_ok_and(|len| len <= MAX_RETRY_BODY_LIMIT_BYTES)
         .then(|| chunks.clone())
@@ -44,7 +44,7 @@ pub(super) fn retry_copy(chunks: &VecDeque<Bytes>, len: usize) -> Option<VecDequ
 /// retained clone for retry replay, and the authoritative length used by
 /// `apply_mutated_content_length` and the retry-body guard. Empty output yields
 /// an empty deque so the drain forwards nothing under `Content-Length: 0`.
-pub(super) fn store_adapted_request_body(ctx: &mut PingoraRequestCtx, body: Option<Bytes>) {
+pub(crate) fn store_adapted_request_body(ctx: &mut PingoraRequestCtx, body: Option<Bytes>) {
     let len = body.as_ref().map_or(0, Bytes::len);
     let chunks = match body {
         Some(b) if !b.is_empty() => VecDeque::from([b]),
@@ -61,7 +61,7 @@ pub(super) fn store_adapted_request_body(ctx: &mut PingoraRequestCtx, body: Opti
 /// retained copy. Updating the authoritative mutated length keeps framing and
 /// retry replay aligned when a bound-body writer grows, shrinks, or empties
 /// the body (an emptied body is stored as no chunks with a length of zero).
-pub(super) fn store_canonical_request_body(ctx: &mut PingoraRequestCtx, body: Bytes) {
+pub(crate) fn store_canonical_request_body(ctx: &mut PingoraRequestCtx, body: Bytes) {
     let len = body.len();
     let chunks = if body.is_empty() {
         VecDeque::new()

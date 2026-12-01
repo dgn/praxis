@@ -9,8 +9,7 @@
 //! handling, request-scoped utilities, and terminal response delivery to
 //! the remaining modules.
 
-/// Request body handling for the selected-upstream phase.
-mod body_handling;
+use crate::http::exchange::body_handling;
 /// Pre-read error classification and client disconnect handling.
 #[cfg(feature = "pingora")]
 mod error_handling;

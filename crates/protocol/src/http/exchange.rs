@@ -8,6 +8,7 @@
 //! they can be tested without a session.
 
 pub(crate) mod attempt_spans;
+pub(crate) mod body_handling;
 pub(crate) mod body_util;
 mod fault;
 pub(crate) mod header_mutations;
@@ -15,6 +16,7 @@ pub(crate) mod headers;
 pub(crate) mod logging_util;
 pub(crate) mod max_forwards;
 pub(crate) mod passive_health;
+pub(crate) mod pre_read;
 pub(crate) mod reply;
 pub(crate) mod request_body;
 pub(crate) mod request_head;
