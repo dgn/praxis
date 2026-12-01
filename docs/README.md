@@ -87,6 +87,8 @@ Sections follow the order of a first deployment.
   how the `ProxyHttp` hooks drive the filter pipeline
 - [Hyper Backend](architecture/hyper-backend.md):
   the experimental hyper network backend
+- [Exchange Core](architecture/exchange-core.md):
+  backend-neutral rules about one HTTP exchange
 - [Crate Layout](architecture/crate-layout.md):
   workspace structure, module tree, dependency graph
 
