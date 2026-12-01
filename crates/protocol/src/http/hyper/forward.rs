@@ -18,9 +18,10 @@ use super::failure::{Failure, FailureKind};
 use crate::http::{
     exchange::{
         headers::{REQUEST_HOP_BY_HOP, strip_hop_by_hop_header_map, strip_reserved_internal_header_map},
+        upstream_request::rewritten_origin_form,
         via,
     },
-    pingora::{context::PingoraRequestCtx, handler::upstream_request::rewritten_origin_form},
+    pingora::context::PingoraRequestCtx,
 };
 
 // -----------------------------------------------------------------------------

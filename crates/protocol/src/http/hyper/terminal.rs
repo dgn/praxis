@@ -22,7 +22,7 @@ use super::{
     reply::{self, LocalReply},
     service::Flight,
 };
-use crate::http::pingora::handler::request_filter::terminal_responses::{
+use crate::http::exchange::terminal_responses::{
     prepare_streaming_headers, prepare_terminal_response, run_parent_terminal_body_filters,
     streaming_size_limit_exceeded,
 };

@@ -53,6 +53,7 @@ pub(in crate::http) mod fail_to_proxy;
 #[cfg(feature = "pingora")]
 pub(in crate::http) mod hop_by_hop;
 /// Pre-pipeline inbound request admission.
+#[cfg(any(feature = "pingora", test))]
 pub(in crate::http) mod inbound_admission;
 #[cfg(feature = "pingora")]
 /// Request body filter hook.
@@ -67,8 +68,10 @@ pub(in crate::http) mod response_body_filter;
 #[cfg(feature = "pingora")]
 pub(in crate::http) mod response_filter;
 /// Upstream peer selection hook.
+#[cfg(any(feature = "pingora", test))]
 pub(in crate::http) mod upstream_peer;
 /// Upstream request transformation hook.
+#[cfg(feature = "pingora")]
 pub(in crate::http) mod upstream_request;
 /// Upstream response hop-by-hop stripping hook.
 #[cfg(feature = "pingora")]

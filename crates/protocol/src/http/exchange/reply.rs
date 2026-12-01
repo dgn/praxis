@@ -95,6 +95,26 @@ pub(crate) fn rejection_message(rejection: &Rejection) -> &str {
         .unwrap_or("proxy error")
 }
 
+/// The text to carry as `grpc-message` for a rejection.
+///
+/// Prefers the rejection's own body when present: filters set it to name the
+/// rule that fired (for example "rate limit exceeded"), giving clients a more
+/// specific diagnostic than the HTTP status's canonical reason phrase.
+/// Falls back through: body text → status reason phrase → "proxy error".
+pub(crate) fn grpc_error_message(rejection: &Rejection) -> &str {
+    rejection
+        .body
+        .as_deref()
+        .and_then(|body| str::from_utf8(body).ok())
+        .filter(|text| !text.is_empty())
+        .or_else(|| {
+            http::StatusCode::from_u16(rejection.status)
+                .ok()
+                .and_then(|status| status.canonical_reason())
+        })
+        .unwrap_or("proxy error")
+}
+
 // -----------------------------------------------------------------------------
 // Tests
 // -----------------------------------------------------------------------------

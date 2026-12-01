@@ -38,12 +38,10 @@ use crate::http::{
         attempt_spans::{close_attempt, open_attempt_at},
         passive_health::ErrorOrigin,
         retry::connect_failure_retry,
+        upstream_attempt::prepare_attempt,
+        upstream_request::reseed_retry_body,
     },
-    pingora::{
-        context::PingoraRequestCtx,
-        handler::{upstream_peer::prepare_attempt, upstream_request::reseed_retry_body},
-        metrics,
-    },
+    pingora::{context::PingoraRequestCtx, metrics},
 };
 
 // -----------------------------------------------------------------------------

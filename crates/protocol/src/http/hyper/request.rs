@@ -23,15 +23,15 @@ use super::{
     reply::{self, LocalReply},
     service::Flight,
 };
-use crate::http::pingora::{
-    handler::request_filter::{
+use crate::http::{
+    exchange::{
         header_mutations::apply_pre_read_mutations_to_request,
-        pipeline::{PipelineResult, run_pipeline},
+        pre_read::{PreReadMutations, PreReadPass, PreReadStop},
         request_head::run_head_filters,
+        request_pipeline::{PipelineResult, run_pipeline},
         request_utils::{create_request_span_for, record_exported_trace_id},
-        stream_buffer::{PreReadMutations, PreReadPass, PreReadStop},
     },
-    metrics,
+    pingora::metrics,
 };
 
 // -----------------------------------------------------------------------------

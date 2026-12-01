@@ -17,13 +17,13 @@ use praxis_filter::Rejection;
 use tracing::{debug, warn};
 
 use super::{listener::ListenerShared, reply::LocalReply};
-use crate::http::pingora::{
-    context::PingoraRequestCtx,
-    handler::{
+use crate::http::{
+    exchange::{
         inbound_admission::{AdmissionRequest, admit_inbound},
-        request_filter::{stream_buffer::trace_response_for, validation::parse_max_forwards_header},
+        max_forwards::parse_max_forwards_header,
+        pre_read::trace_response_for,
     },
-    metrics,
+    pingora::{context::PingoraRequestCtx, metrics},
 };
 
 // -----------------------------------------------------------------------------

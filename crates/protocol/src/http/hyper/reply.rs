@@ -25,13 +25,10 @@ use super::{body::ProxyBody, failure::Failure, service::Flight};
 use crate::http::{
     exchange::{
         headers::{RESPONSE_HOP_BY_HOP, strip_hop_by_hop_header_map, strip_reserved_internal_header_map},
-        reply::{ClassifiedError, format_error_response, rejection_message},
+        reply::{ClassifiedError, format_error_response, grpc_error_message, rejection_message},
+        terminal_responses::{prepare_terminal_response, run_parent_terminal_body_filters},
     },
-    pingora::{
-        context::PingoraRequestCtx,
-        convert::grpc_error_message,
-        handler::request_filter::terminal_responses::{prepare_terminal_response, run_parent_terminal_body_filters},
-    },
+    pingora::context::PingoraRequestCtx,
 };
 
 // -----------------------------------------------------------------------------

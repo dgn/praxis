@@ -15,9 +15,8 @@
 use pingora_proxy::Session;
 #[cfg(feature = "pingora")]
 use praxis_core::next_hop_headers::is_forbidden_client_response_header;
-use praxis_filter::Rejection;
 #[cfg(feature = "pingora")]
-use praxis_filter::{Request, Response};
+use praxis_filter::{Rejection, Request, Response};
 #[cfg(feature = "pingora")]
 use tracing::debug;
 
@@ -132,32 +131,12 @@ pub(crate) async fn send_rejection_for(
     // Path 2: GrpcErrorMapping armed and status is an error, map to gRPC.
     let mapping = ctx.extensions.get::<praxis_filter::GrpcErrorMapping>();
     if let Some(mapping) = mapping.filter(|_mapping| rejection.status >= 400) {
-        let message = grpc_error_message(&rejection);
+        let message = crate::http::exchange::reply::grpc_error_message(&rejection);
         crate::http::pingora::grpc_trailers::send_trailers_only(session, mapping, rejection.status, message).await;
         return;
     }
     // Path 3: plain HTTP rejection.
     send_rejection(session, rejection).await;
-}
-
-/// The text to carry as `grpc-message` for a rejection.
-///
-/// Prefers the rejection's own body when present: filters set it to name the
-/// rule that fired (for example "rate limit exceeded"), giving clients a more
-/// specific diagnostic than the HTTP status's canonical reason phrase.
-/// Falls back through: body text → status reason phrase → "proxy error".
-pub(in crate::http) fn grpc_error_message(rejection: &Rejection) -> &str {
-    rejection
-        .body
-        .as_deref()
-        .and_then(|body| str::from_utf8(body).ok())
-        .filter(|text| !text.is_empty())
-        .or_else(|| {
-            http::StatusCode::from_u16(rejection.status)
-                .ok()
-                .and_then(|status| status.canonical_reason())
-        })
-        .unwrap_or("proxy error")
 }
 
 /// Send a rejection response to the client, including any headers and body from the [`Rejection`].
