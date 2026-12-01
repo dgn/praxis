@@ -15,6 +15,7 @@ use tracing::debug;
 
 #[cfg(feature = "pingora")]
 use super::stream_buffer::build_trace_response;
+pub(in crate::http) use crate::http::exchange::max_forwards::*;
 
 /// Handle `Max-Forwards` on TRACE and OPTIONS requests per [RFC 9110 Section 7.6.2].
 ///
@@ -55,15 +56,6 @@ pub(super) async fn handle_max_forwards(
 #[cfg(feature = "pingora")]
 fn parse_max_forwards(session: &Session) -> Option<u32> {
     parse_max_forwards_header(&session.req_header().headers)
-}
-
-/// Parse `Max-Forwards` from request headers; the backend-neutral core of
-/// `parse_max_forwards`.
-pub(in crate::http) fn parse_max_forwards_header(headers: &http::HeaderMap) -> Option<u32> {
-    headers
-        .get("max-forwards")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.trim().parse::<u32>().ok())
 }
 
 // -----------------------------------------------------------------------------
