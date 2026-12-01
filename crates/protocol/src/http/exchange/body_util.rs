@@ -29,7 +29,7 @@ use crate::http::pingora::context::PingoraRequestCtx;
 /// `Stream` opts out of buffering entirely. The pipeline-level body size
 /// limit (enforced separately via `SizeLimit`) remains the backstop for
 /// oversized payloads.
-pub(super) fn clamp_body_mode_to_ceiling(mode: BodyMode, baseline: BodyMode, buffer_cap: usize) -> BodyMode {
+pub(crate) fn clamp_body_mode_to_ceiling(mode: BodyMode, baseline: BodyMode, buffer_cap: usize) -> BodyMode {
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "BodyMode is non_exhaustive; every other mode imposes no ceiling"
@@ -58,7 +58,7 @@ pub(super) fn clamp_body_mode_to_ceiling(mode: BodyMode, baseline: BodyMode, buf
 
 /// Accumulate `chunk.len()` into `accumulated_bytes` and return `true` when
 /// the total exceeds `max_bytes`. Returns `false` when the body is `None`.
-pub(super) fn check_body_size_limit(body: Option<&Bytes>, accumulated_bytes: &mut u64, max_bytes: usize) -> bool {
+pub(crate) fn check_body_size_limit(body: Option<&Bytes>, accumulated_bytes: &mut u64, max_bytes: usize) -> bool {
     if let Some(chunk) = body {
         let chunk_len = u64::try_from(chunk.len()).unwrap_or(u64::MAX);
         let Some(total) = accumulated_bytes.checked_add(chunk_len) else {
@@ -73,7 +73,7 @@ pub(super) fn check_body_size_limit(body: Option<&Bytes>, accumulated_bytes: &mu
 
 /// Whether `chunk` would take a body already `counted` bytes long past the
 /// global `ceiling`. Does not update the count.
-pub(super) fn exceeds_body_ceiling(ceiling: Option<usize>, counted: u64, chunk: Option<&Bytes>) -> bool {
+pub(crate) fn exceeds_body_ceiling(ceiling: Option<usize>, counted: u64, chunk: Option<&Bytes>) -> bool {
     let chunk_len = u64::try_from(chunk.map_or(0, Bytes::len)).unwrap_or(u64::MAX);
     ceiling.is_some_and(|max| {
         counted
@@ -84,7 +84,7 @@ pub(super) fn exceeds_body_ceiling(ceiling: Option<usize>, counted: u64, chunk: 
 
 /// Push `chunk` into the stream buffer, creating it if absent. At end-of-stream
 /// the buffer is frozen into `body`. Returns `true` when the push overflows.
-pub(super) fn accumulate_stream_buffer(
+pub(crate) fn accumulate_stream_buffer(
     body: &mut Option<Bytes>,
     body_buffer: &mut Option<BodyBuffer>,
     end_of_stream: bool,
@@ -114,7 +114,7 @@ pub(super) fn accumulate_stream_buffer(
     clippy::fn_params_excessive_bools,
     reason = "mirrors the caller's existing condition flags"
 )]
-pub(super) fn suppress_stream_buffer_chunk(
+pub(crate) fn suppress_stream_buffer_chunk(
     body: &mut Option<Bytes>,
     is_stream_buffer: bool,
     released: bool,
@@ -127,7 +127,7 @@ pub(super) fn suppress_stream_buffer_chunk(
 
 /// Release the accumulated stream buffer on `FilterAction::Release`.
 /// Subsequent body hooks observe [`BodyMode::Stream`] after buffering ends.
-pub(super) fn release_stream_buffer(
+pub(crate) fn release_stream_buffer(
     body: &mut Option<Bytes>,
     mode: &mut BodyMode,
     released: &mut bool,
@@ -147,31 +147,31 @@ pub(super) fn release_stream_buffer(
 /// execution. Written back to `PingoraRequestCtx` via [`write_back`].
 ///
 /// [`write_back`]: BodyFilterOutput::write_back
-pub(super) struct BodyFilterOutput {
+pub(crate) struct BodyFilterOutput {
     /// Cluster selected by the filter pipeline.
-    pub(super) cluster: Option<Arc<str>>,
+    pub(crate) cluster: Option<Arc<str>>,
     /// Upstream endpoint selected by the load balancer.
-    pub(super) upstream: Option<Upstream>,
+    pub(crate) upstream: Option<Upstream>,
     /// Type-safe request-scoped extension container.
-    pub(super) extensions: RequestExtensions,
+    pub(crate) extensions: RequestExtensions,
     /// Durable per-request metadata that persists across phases.
-    pub(super) filter_metadata: FilterMetadata,
+    pub(crate) filter_metadata: FilterMetadata,
     /// Typed per-filter state keyed by stable filter invocation ID.
-    pub(super) filter_state: HashMap<usize, Box<dyn std::any::Any + Send + Sync>>,
+    pub(crate) filter_state: HashMap<usize, Box<dyn std::any::Any + Send + Sync>>,
     /// Branch filters that ran `on_request`, indexed by filter id.
-    pub(super) executed_branch_filters: Vec<bool>,
+    pub(crate) executed_branch_filters: Vec<bool>,
     /// Per-filter execution tracking indices.
-    pub(super) executed_filter_indices: Vec<bool>,
+    pub(crate) executed_filter_indices: Vec<bool>,
     /// Per-filter body-done tracking indices.
-    pub(super) body_done_indices: Vec<bool>,
+    pub(crate) body_done_indices: Vec<bool>,
     /// Endpoints already attempted for this request (retry exclusion set).
-    pub(super) attempted_endpoints: Vec<Arc<str>>,
+    pub(crate) attempted_endpoints: Vec<Arc<str>>,
 }
 
 impl BodyFilterOutput {
     /// Move the shared fields out of the filter context, replacing each
     /// with its `Default` value.
-    pub(super) fn take_from(fctx: &mut praxis_filter::HttpFilterContext<'_>) -> Self {
+    pub(crate) fn take_from(fctx: &mut praxis_filter::HttpFilterContext<'_>) -> Self {
         Self {
             cluster: fctx.cluster.take(),
             upstream: fctx.upstream.take(),
@@ -186,7 +186,7 @@ impl BodyFilterOutput {
     }
 
     /// Write the shared fields back to the protocol context.
-    pub(super) fn write_back(self, ctx: &mut PingoraRequestCtx) {
+    pub(crate) fn write_back(self, ctx: &mut PingoraRequestCtx) {
         ctx.cluster = self.cluster;
         ctx.upstream = self.upstream;
         ctx.extensions = self.extensions;

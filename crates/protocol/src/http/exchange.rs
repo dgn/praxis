@@ -7,11 +7,14 @@
 //! what this module decides; rules about an exchange live here once, where
 //! they can be tested without a session.
 
+pub(crate) mod body_util;
 mod fault;
 pub(crate) mod headers;
+pub(crate) mod logging_util;
 pub(crate) mod passive_health;
 pub(crate) mod reply;
 pub(crate) mod response_head;
+pub(crate) mod response_trailer_filter;
 pub(crate) mod response_trailers;
 pub(crate) mod retry;
 #[cfg(feature = "pingora")]

@@ -1808,7 +1808,7 @@ mod tests {
                 "127.0.0.1:8080",
                 "fallback must return the first endpoint's counter before response hooks run"
             );
-            super::super::super::logging_util::logging_cleanup(&pipeline, &mut first).await;
+            crate::http::exchange::logging_util::logging_cleanup(&pipeline, &mut first).await;
             release_retry_state(&mut first);
 
             let mut third = ctx_for_web();
@@ -1880,7 +1880,7 @@ mod tests {
         drop(run_pipeline(&pipeline, make_request(), &mut active).await.unwrap());
         assert_eq!(active.upstream.as_ref().unwrap().address.as_ref(), "127.0.0.1:8080");
         release_retry_state(&mut abandoned);
-        super::super::super::logging_util::logging_cleanup(&pipeline, &mut abandoned).await;
+        crate::http::exchange::logging_util::logging_cleanup(&pipeline, &mut abandoned).await;
         assert!(lease.is_released());
         assert_eq!(lease.state().active_requests.load(AtomicOrdering::Relaxed), 1);
 

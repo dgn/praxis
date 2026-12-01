@@ -10,7 +10,7 @@ use tracing::debug;
 use crate::http::pingora::context::PingoraRequestCtx;
 
 /// Outcome of processing the final body callback and upstream trailers.
-pub(in crate::http) enum TrailerOutcome {
+pub(crate) enum TrailerOutcome {
     /// Forward trailers, retaining any synthetic EOF bytes for the dispatch decision.
     Forward(Option<Bytes>),
     /// Replace trailers with these final body bytes.
@@ -19,7 +19,7 @@ pub(in crate::http) enum TrailerOutcome {
 
 /// Run the pipeline's response-trailer filters and retain both output channels.
 #[expect(clippy::too_many_lines, reason = "trailer state writeback is deliberately explicit")]
-pub(in crate::http) fn execute(
+pub(crate) fn execute(
     pipeline: &FilterPipeline,
     trailers: &mut http::HeaderMap,
     ctx: &mut PingoraRequestCtx,
@@ -64,13 +64,13 @@ pub(in crate::http) fn execute(
 }
 
 /// Deliver the missing final response-body callback before trailers.
-pub(super) fn dispatch_synthetic_eof(
+pub(crate) fn dispatch_synthetic_eof(
     pipeline: &FilterPipeline,
     ctx: &mut PingoraRequestCtx,
 ) -> Result<Option<Bytes>, String> {
     if !ctx.response_delivery_complete && pipeline.body_capabilities().needs_response_body {
         let mut body = None;
-        super::response_body_filter::run_response_body(pipeline, &mut body, true, ctx)?;
+        crate::http::pingora::handler::response_body_filter::run_response_body(pipeline, &mut body, true, ctx)?;
         return Ok(body);
     }
     Ok(None)
