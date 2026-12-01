@@ -9,7 +9,6 @@
 //! handling, request-scoped utilities, and terminal response delivery to
 //! the remaining modules.
 
-use crate::http::exchange::body_handling;
 /// Pre-read error classification and client disconnect handling.
 #[cfg(feature = "pingora")]
 mod error_handling;

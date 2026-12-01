@@ -36,7 +36,6 @@ use tracing::{Instrument as _, debug, info, warn};
 use tunnel::{TunnelCloseReason, TunnelStats, pump};
 
 use super::{
-    body_util::BodyFilterOutput,
     inbound_admission::admit_inbound_session,
     request_filter::{
         header_mutations::apply_pre_read_mutations_to_request,
@@ -49,7 +48,9 @@ use super::{
 };
 use crate::{
     http::{
-        exchange::{request_body::run_request_body, response_filters::run_response_filters},
+        exchange::{
+            body_util::BodyFilterOutput, request_body::run_request_body, response_filters::run_response_filters,
+        },
         pingora::{
             context::PingoraRequestCtx,
             convert::send_rejection_for,

@@ -32,6 +32,7 @@ use tokio::sync::Semaphore;
 use tracing::debug;
 
 // Rules that moved to `http::exchange`, still reached through this module by its hooks.
+#[cfg(all(test, feature = "pingora"))]
 use crate::http::exchange::body_util;
 #[cfg(feature = "pingora")]
 use crate::http::exchange::{logging_util, response_trailer_filter};
