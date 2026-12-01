@@ -91,7 +91,7 @@ pub(crate) async fn prepare_terminal_response(
     ctx.response_body_mode =
         clamp_body_mode_to_ceiling(response_body_mode, baseline_response_body_mode, pipeline.buffer_cap());
 
-    let outcome = match result {
+    match result {
         Ok(FilterAction::Reject(rejection)) => {
             warn!(status = rejection.status, "response filter rejected terminal response");
             Err(rejection)
@@ -101,10 +101,7 @@ pub(crate) async fn prepare_terminal_response(
             Err(Rejection::status(500))
         },
         _ => Ok(resp),
-    };
-    #[cfg(feature = "forward-proxy")]
-    let outcome = crate::http::pingora::handler::connect::refuse_unopened_tunnel(ctx, outcome);
-    outcome
+    }
 }
 
 /// Lend source extensions to listener response hooks, returning them on interruption.

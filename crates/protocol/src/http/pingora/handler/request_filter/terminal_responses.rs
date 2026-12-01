@@ -35,6 +35,23 @@ use crate::http::exchange::headers::{
 };
 pub(in crate::http) use crate::http::exchange::terminal_responses::*;
 
+/// Prepare a terminal response as `exchange::terminal_responses` does, then
+/// refuse a `CONNECT` success no tunnel stands behind.
+pub(in crate::http) async fn prepare_terminal_response(
+    pipeline: &FilterPipeline,
+    ctx: &mut PingoraRequestCtx,
+    status: u16,
+    headers: http::HeaderMap,
+    source: Option<&mut dyn StreamingResponseBody>,
+) -> Result<praxis_filter::Response, Rejection> {
+    let prepared =
+        crate::http::exchange::terminal_responses::prepare_terminal_response(pipeline, ctx, status, headers, source);
+    let outcome = Box::pin(prepared).await;
+    #[cfg(feature = "forward-proxy")]
+    let outcome = super::super::connect::refuse_unopened_tunnel(ctx, outcome);
+    outcome
+}
+
 /// Run response filters on a buffered terminal response and send it downstream.
 #[cfg(feature = "pingora")]
 pub(in crate::http) async fn run_terminal_response(
