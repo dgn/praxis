@@ -17,6 +17,7 @@ pub(crate) mod max_forwards;
 pub(crate) mod passive_health;
 pub(crate) mod reply;
 pub(crate) mod request_body;
+pub(crate) mod request_head;
 pub(crate) mod request_metrics;
 pub(crate) mod request_utils;
 pub(crate) mod response_body;
