@@ -44,6 +44,7 @@ pub(in crate::http) mod connected_to_upstream;
 /// Structured error responses for fatal proxy errors.
 pub(in crate::http) mod fail_to_proxy;
 /// Shared hop-by-hop header stripping logic.
+#[cfg(feature = "pingora")]
 pub(in crate::http) mod hop_by_hop;
 /// Pre-pipeline inbound request admission.
 pub(in crate::http) mod inbound_admission;
@@ -59,8 +60,6 @@ pub(in crate::http) mod response_body_filter;
 pub(in crate::http) mod response_filter;
 /// Response trailer hook: filter-driven trailer rewriting.
 pub(in crate::http) mod response_trailer_filter;
-/// Response trailer hook: gRPC completion capture.
-pub(in crate::http) mod response_trailers;
 /// Upstream peer selection hook.
 pub(in crate::http) mod upstream_peer;
 /// Upstream request transformation hook.
@@ -69,6 +68,7 @@ pub(in crate::http) mod upstream_request;
 #[cfg(feature = "pingora")]
 mod upstream_response;
 /// Via header injection hook.
+#[cfg(feature = "pingora")]
 pub(in crate::http) mod via;
 /// HTTP handler with body filter hooks.
 #[cfg(feature = "pingora")]

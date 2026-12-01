@@ -15,8 +15,10 @@ use praxis_core::next_hop_headers::{StripHopByHopOptions, UpgradePreserve, strip
 use tracing::debug;
 
 #[cfg(feature = "pingora")]
-use super::hop_by_hop::{REQUEST_HOP_BY_HOP, RequestHop};
+use super::hop_by_hop::RequestHop;
 use super::{super::context::PingoraRequestCtx, path_traversal::has_dot_dot_traversal};
+#[cfg(feature = "pingora")]
+use crate::http::exchange::headers::REQUEST_HOP_BY_HOP;
 
 // -----------------------------------------------------------------------------
 // Hop-by-hop Header Stripping

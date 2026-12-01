@@ -15,7 +15,8 @@
 use pingora_http::ResponseHeader;
 use praxis_core::next_hop_headers::{StripHopByHopOptions, UpgradePreserve, strip_hop_by_hop_target};
 
-use super::hop_by_hop::{RESPONSE_HOP_BY_HOP, ResponseHop};
+use super::hop_by_hop::ResponseHop;
+use crate::http::exchange::headers::RESPONSE_HOP_BY_HOP;
 
 // -----------------------------------------------------------------------------
 // Hop-by-hop Header Stripping (Response)

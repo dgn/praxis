@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 Praxis Contributors
 
-//! Response trailer hook: capture how a gRPC call ended.
+//! Capture how a gRPC call ended, from response trailers or a
+//! Trailers-Only header block.
 //!
 //! A gRPC call's outcome is not its HTTP status — that is `200` even for
 //! a failed call — but the `grpc-status` trailer sent after the response
@@ -19,7 +20,7 @@ use crate::http::pingora::context::PingoraRequestCtx;
 /// block of a Trailers-Only response — a gRPC error is frequently a
 /// single HEADERS frame carrying `grpc-status` with no trailers at all.
 /// A map without `grpc-status` leaves the context untouched.
-pub(in crate::http) fn capture(headers: &http::HeaderMap, ctx: &mut PingoraRequestCtx) {
+pub(crate) fn capture(headers: &http::HeaderMap, ctx: &mut PingoraRequestCtx) {
     let Some(completion) = GrpcCompletion::from_headers(headers) else {
         return;
     };

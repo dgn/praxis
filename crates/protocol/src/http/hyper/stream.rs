@@ -32,12 +32,12 @@ use super::{
     upload::{Flush, Upload, UploadEnd},
     upstream::record_attempt_failure,
 };
-use crate::http::pingora::{
-    handler::{
-        health_util::ErrorOrigin, hop_by_hop::strip_reserved_internal_header_map,
-        response_body_filter::run_response_body, response_trailer_filter, response_trailers,
+use crate::http::{
+    exchange::{headers::strip_reserved_internal_header_map, response_trailers},
+    pingora::{
+        handler::{health_util::ErrorOrigin, response_body_filter::run_response_body, response_trailer_filter},
+        metrics,
     },
-    metrics,
 };
 
 // -----------------------------------------------------------------------------

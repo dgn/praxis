@@ -19,13 +19,13 @@ use tracing::{error, warn};
 use super::{super::context::PingoraRequestCtx, body_util::clamp_body_mode_to_ceiling};
 #[cfg(feature = "pingora")]
 use super::{
-    super::convert::response_header_from_pingora,
-    hop_by_hop::{self, RemoveHeader as _},
-    retry_util::maybe_retry_response,
+    super::convert::response_header_from_pingora, hop_by_hop::RemoveHeader as _, retry_util::maybe_retry_response,
 };
 use crate::http::exchange::response_head;
 #[cfg(feature = "pingora")]
 use crate::http::exchange::switch::{self, SwitchRefusal};
+#[cfg(feature = "pingora")]
+use crate::http::exchange::{headers, response_trailers};
 
 // -----------------------------------------------------------------------------
 // Response Filters
@@ -73,7 +73,7 @@ pub(super) async fn execute(
     // A gRPC error is often a Trailers-Only response: a single HEADERS
     // frame carrying `grpc-status`, with no trailer frame to follow. The
     // header block is then the only place the outcome appears.
-    super::response_trailers::capture(&resp.headers, ctx);
+    response_trailers::capture(&resp.headers, ctx);
     let is_bodyless = ctx
         .request_snapshot
         .as_ref()
@@ -98,7 +98,7 @@ pub(super) async fn execute(
     // the "reserved headers never reach the client" invariant holds after the
     // pipeline too. An empty pipeline cannot add headers, so skip the pass.
     if !pipeline.is_empty() {
-        hop_by_hop::strip_reserved_internal_header_map(&mut resp.headers);
+        headers::strip_reserved_internal_header_map(&mut resp.headers);
     }
     let admitted = switch::admit_filtered(
         is_upgrade_response,

@@ -15,13 +15,12 @@ use praxis_core::egress::RequestHead;
 use tracing::debug;
 
 use super::failure::{Failure, FailureKind};
-use crate::http::pingora::{
-    context::PingoraRequestCtx,
-    handler::{
-        hop_by_hop::{REQUEST_HOP_BY_HOP, strip_hop_by_hop_header_map, strip_reserved_internal_header_map},
-        upstream_request::rewritten_origin_form,
-        via::append_map_via,
+use crate::http::{
+    exchange::{
+        headers::{REQUEST_HOP_BY_HOP, strip_hop_by_hop_header_map, strip_reserved_internal_header_map},
+        via,
     },
+    pingora::{context::PingoraRequestCtx, handler::upstream_request::rewritten_origin_form},
 };
 
 // -----------------------------------------------------------------------------
@@ -52,7 +51,7 @@ pub(super) fn request_head(ctx: &PingoraRequestCtx, h2: bool) -> Result<RequestH
     let target = target(ctx, &request.uri, &request.method)?;
     apply_body_length(&mut headers, ctx);
     apply_grpc_deadline(&mut headers, ctx);
-    append_map_via(&mut headers, ctx.client_http_version.unwrap_or(Version::HTTP_11));
+    via::append(&mut headers, ctx.client_http_version.unwrap_or(Version::HTTP_11));
     #[cfg(feature = "otel")]
     inject_trace_context(&mut headers, &ctx.upstream_client_span);
 

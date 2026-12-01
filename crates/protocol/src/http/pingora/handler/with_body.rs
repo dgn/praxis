@@ -33,17 +33,16 @@ use super::{
     compression::{adjust_compression, configure_compression},
     connected_to_upstream, fail_to_proxy,
     health_util::{ended_by_client, record_passive_health},
-    hop_by_hop::{self, RemoveHeader as _},
+    hop_by_hop::RemoveHeader as _,
     logging_util::{emit_completion_observers, logging_cleanup},
     metrics_util::emit_request_metrics,
     request_body_filter, request_filter, response_body_filter, response_filter, response_trailer_filter,
-    response_trailers,
     retry_util::handle_connect_failure,
     span_util::record_response_span_attributes,
     upstream_peer, upstream_request, via,
 };
 use crate::http::{
-    exchange::{ExchangeFault, retry::release_retry_state},
+    exchange::{ExchangeFault, headers, response_trailers, retry::release_retry_state},
     pingora::{context::PingoraRequestCtx, metrics},
 };
 
@@ -426,7 +425,7 @@ impl ProxyHttp for PingoraHttpHandler {
     {
         let span = ctx.request_span.clone();
         let _entered = span.enter();
-        hop_by_hop::strip_reserved_internal_header_map(upstream_trailers);
+        headers::strip_reserved_internal_header_map(upstream_trailers);
         response_trailers::capture(upstream_trailers, ctx);
         Ok(())
     }
@@ -457,7 +456,7 @@ impl ProxyHttp for PingoraHttpHandler {
                 return Ok(None);
             },
         };
-        hop_by_hop::strip_reserved_internal_header_map(upstream_trailers);
+        headers::strip_reserved_internal_header_map(upstream_trailers);
         Ok(complete_trailer_task(session, upstream_trailers, ctx, produced).await)
     }
 

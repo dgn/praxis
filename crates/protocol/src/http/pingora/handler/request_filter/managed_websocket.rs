@@ -111,7 +111,7 @@ async fn run_claim(
     if ctx.lifecycle.as_ref().is_some_and(|handle| is_stopping(handle.phase())) {
         return Box::pin(reject(session, ctx, Rejection::status(503))).await;
     }
-    crate::http::pingora::handler::hop_by_hop::strip_reserved_internal_header_map(&mut response.headers);
+    crate::http::exchange::headers::strip_reserved_internal_header_map(&mut response.headers);
     let transport = Box::pin(offer.commit_filtered(session, response)).await?;
     if Box::pin(drive(
         WebSocketSession::new(transport),

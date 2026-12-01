@@ -24,10 +24,9 @@ use super::super::super::convert::send_rejection_for;
 use super::super::with_body::add_drain_connection_close;
 #[cfg(feature = "pingora")]
 use super::super::with_body::close_keepalive_under_overload;
-use super::super::{
-    super::context::PingoraRequestCtx,
-    body_util::clamp_body_mode_to_ceiling,
-    hop_by_hop::{RESPONSE_HOP_BY_HOP, strip_hop_by_hop_header_map, strip_reserved_internal_header_map},
+use super::super::{super::context::PingoraRequestCtx, body_util::clamp_body_mode_to_ceiling};
+use crate::http::exchange::headers::{
+    RESPONSE_HOP_BY_HOP, strip_hop_by_hop_header_map, strip_reserved_internal_header_map,
 };
 
 /// Run response filters on a buffered terminal response and send it downstream.

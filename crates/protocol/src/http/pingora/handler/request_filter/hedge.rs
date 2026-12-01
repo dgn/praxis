@@ -563,7 +563,7 @@ fn subrequest_from(plan: &AttemptPlan, authority: Option<http::HeaderValue>) -> 
     {
         headers.insert(http::header::HOST, host);
     }
-    super::super::via::append_map_via(&mut headers, plan.client_version);
+    crate::http::exchange::via::append(&mut headers, plan.client_version);
     SubRequest {
         method: plan.method.clone(),
         uri: plan.uri.clone(),
@@ -811,7 +811,7 @@ fn terminal_for(
 /// directions still run: the request entry was added when the attempt was
 /// built, and the response entry records the upstream protocol.
 fn from_response(session: &mut Session, pipeline: &FilterPipeline, mut response: SubResponse) -> TerminalResponse {
-    super::super::via::append_map_via(&mut response.headers, response.version);
+    crate::http::exchange::via::append(&mut response.headers, response.version);
     if let Some(header) = pingora_response(response.status, &response.headers) {
         super::super::compression::adjust_compression(session, &header, pipeline.compression_config());
     }

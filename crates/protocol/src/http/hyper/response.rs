@@ -32,16 +32,17 @@ use super::{
     upstream::{Outcome, after_failure, record_attempt_failure, release},
 };
 use crate::http::{
-    exchange::{ExchangeFault, response_head, retry::response_status_retry},
+    exchange::{
+        ExchangeFault,
+        headers::{RESPONSE_HOP_BY_HOP, strip_hop_by_hop_header_map, strip_reserved_internal_header_map},
+        response_head, response_trailers,
+        retry::response_status_retry,
+        via,
+    },
     pingora::{
         context::PingoraRequestCtx,
         handler::{
-            health_util::ErrorOrigin,
-            hop_by_hop::{RESPONSE_HOP_BY_HOP, strip_hop_by_hop_header_map, strip_reserved_internal_header_map},
-            response_body_filter::run_response_body,
-            response_filter::run_response_filters,
-            response_trailers,
-            via::append_map_via,
+            health_util::ErrorOrigin, response_body_filter::run_response_body, response_filter::run_response_filters,
         },
         metrics,
     },
@@ -373,7 +374,7 @@ fn answer(flight: &mut Flight, session: HyperSession, mut head: Head) -> Answer 
     }
     // RFC 9110 Section 7.6.3: the response Via records the protocol this
     // proxy received the response over, the upstream leg.
-    append_map_via(&mut head.response.headers, head.version);
+    via::append(&mut head.response.headers, head.version);
     Answer {
         bodyless: head.bodyless,
         read_timeout: head.read_timeout,
