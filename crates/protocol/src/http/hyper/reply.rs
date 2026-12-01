@@ -22,13 +22,11 @@ use praxis_filter::{
 use tracing::{debug, error, warn};
 
 use super::{body::ProxyBody, failure::Failure, service::Flight};
-use crate::http::{
-    exchange::{
-        headers::{RESPONSE_HOP_BY_HOP, strip_hop_by_hop_header_map, strip_reserved_internal_header_map},
-        reply::{ClassifiedError, format_error_response, grpc_error_message, rejection_message},
-        terminal_responses::{prepare_terminal_response, run_parent_terminal_body_filters},
-    },
-    pingora::context::PingoraRequestCtx,
+use crate::http::exchange::{
+    context::RequestCtx,
+    headers::{RESPONSE_HOP_BY_HOP, strip_hop_by_hop_header_map, strip_reserved_internal_header_map},
+    reply::{ClassifiedError, format_error_response, grpc_error_message, rejection_message},
+    terminal_responses::{prepare_terminal_response, run_parent_terminal_body_filters},
 };
 
 // -----------------------------------------------------------------------------
@@ -91,7 +89,7 @@ impl LocalReply {
 /// [`GrpcErrorMapping`] armed, an error status becomes a Trailers-Only
 /// response; anything else is a plain HTTP response. Only error statuses
 /// become gRPC statuses: a successful short-circuit is a real response.
-pub(super) fn rejection(rejection: Rejection, ctx: &PingoraRequestCtx, version: Version) -> LocalReply {
+pub(super) fn rejection(rejection: Rejection, ctx: &RequestCtx, version: Version) -> LocalReply {
     if rejection
         .headers
         .iter()
@@ -111,7 +109,7 @@ pub(super) fn rejection(rejection: Rejection, ctx: &PingoraRequestCtx, version: 
 
 /// Render a rejection raised in the response phase, which the Pingora
 /// handler delivers from `fail_to_proxy`.
-pub(super) fn pending_rejection(rejection: Rejection, ctx: &PingoraRequestCtx, version: Version) -> LocalReply {
+pub(super) fn pending_rejection(rejection: Rejection, ctx: &RequestCtx, version: Version) -> LocalReply {
     if let Some(mapping) = ctx
         .extensions
         .get::<GrpcErrorMapping>()
@@ -234,7 +232,7 @@ fn grpc_rejection(rejection: &Rejection, version: Version) -> LocalReply {
 /// The error response for `failure`, or `None` when the client is gone and
 /// nothing can be written. A client that stalled or broke the request still
 /// gets the proxy's `400`, as on Pingora.
-pub(super) fn failure(failure: &Failure, ctx: &PingoraRequestCtx, version: Version) -> Option<LocalReply> {
+pub(super) fn failure(failure: &Failure, ctx: &RequestCtx, version: Version) -> Option<LocalReply> {
     if failure.kind == super::failure::FailureKind::DownstreamClosed {
         debug!(error = %failure, "downstream connection dead, skipping error response");
         return None;
@@ -264,7 +262,7 @@ pub(super) fn failure(failure: &Failure, ctx: &PingoraRequestCtx, version: Versi
 /// The response for a classified proxy error: gRPC Trailers-Only when the
 /// pipeline armed gRPC, else the installed formatter's or the RFC 9457
 /// envelope, marked `no-transform`.
-pub(super) fn classified_error(error: &ClassifiedError, ctx: &PingoraRequestCtx, version: Version) -> LocalReply {
+pub(super) fn classified_error(error: &ClassifiedError, ctx: &RequestCtx, version: Version) -> LocalReply {
     if let Some(mapping) = ctx.extensions.get::<GrpcErrorMapping>() {
         return trailers_only(mapping, error.status, error.message, version);
     }
@@ -404,7 +402,7 @@ mod tests {
     #[test]
     fn grpc_rejection_filters_both_header_representations() {
         for version in [Version::HTTP_11, Version::HTTP_2] {
-            let reply = rejection(grpc_rejection_fixture(), &PingoraRequestCtx::default(), version);
+            let reply = rejection(grpc_rejection_fixture(), &RequestCtx::default(), version);
             assert_eq!(
                 reply.status,
                 StatusCode::OK,
@@ -619,7 +617,7 @@ mod tests {
 
     #[test]
     fn grpc_mapping_turns_error_rejections_into_trailers_only() {
-        let mut ctx = PingoraRequestCtx::default();
+        let mut ctx = RequestCtx::default();
         ctx.extensions.insert(GrpcErrorMapping::new(GrpcKind::Grpc, true));
 
         let reply = rejection(Rejection::status(429), &ctx, Version::HTTP_2);
@@ -637,7 +635,7 @@ mod tests {
 
     #[test]
     fn proxy_errors_are_problem_documents() {
-        let ctx = PingoraRequestCtx::default();
+        let ctx = RequestCtx::default();
         let error = ClassifiedError {
             code: "upstream_connect_refused",
             message: "Upstream connection refused",

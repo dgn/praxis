@@ -8,7 +8,7 @@ use http::HeaderValue;
 use praxis_filter::{ErrorResponseContext, ErrorResponseFormatterHandle, FormattedErrorResponse, Rejection};
 
 #[cfg(feature = "hyper")]
-use crate::http::pingora::context::PingoraRequestCtx;
+use crate::http::exchange::context::RequestCtx;
 
 // -----------------------------------------------------------------------------
 // Classified Errors
@@ -61,7 +61,7 @@ pub(crate) fn status_title(status: u16) -> &'static str {
 /// has passed; `None` when it has none or it has not passed. The caller
 /// decides that the failure was a timeout.
 #[cfg(feature = "hyper")]
-pub(crate) fn deadline_exceeded_rejection(ctx: &PingoraRequestCtx) -> Option<Rejection> {
+pub(crate) fn deadline_exceeded_rejection(ctx: &RequestCtx) -> Option<Rejection> {
     let deadline = ctx.extensions.get::<praxis_core::grpc::GrpcDeadline>()?;
     if !deadline.is_expired() {
         return None;

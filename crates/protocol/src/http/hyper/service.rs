@@ -32,7 +32,7 @@ use super::{
     request::{self, RequestPhase},
     terminal, upstream,
 };
-use crate::http::{exchange::passive_health::ErrorOrigin, pingora::context::PingoraRequestCtx};
+use crate::http::exchange::{context::RequestCtx, passive_health::ErrorOrigin};
 
 // -----------------------------------------------------------------------------
 // Entry Point
@@ -105,7 +105,7 @@ pub(super) struct Flight {
     completed: bool,
 
     /// The per-request context the filter pipeline reads and writes.
-    pub(super) ctx: Box<PingoraRequestCtx>,
+    pub(super) ctx: Box<RequestCtx>,
 
     /// Where the failure that ended the request came from, if one did.
     pub(super) error: Option<ErrorOrigin>,
@@ -151,10 +151,10 @@ impl Flight {
         lifecycle: LifecycleHandle,
         overload: Arc<praxis_core::overload::Signal>,
     ) -> Self {
-        let mut ctx = Box::new(PingoraRequestCtx {
+        let mut ctx = Box::new(RequestCtx {
             overload: Some(overload),
             lifecycle: Some(lifecycle.clone()),
-            ..PingoraRequestCtx::default()
+            ..RequestCtx::default()
         });
         let pipeline = ctx.pin_pipeline(pipeline);
         Self {

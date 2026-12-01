@@ -34,7 +34,7 @@ use tokio::net::{TcpSocket, TcpStream};
 use tracing::{debug, error, info};
 
 use crate::{
-    http::pingora::health::{
+    http::health::{
         AdminEndpointOptions, AdminRequest, BodyReadError, ListenerMetaStore, PROMETHEUS_UPKEEP_INTERVAL,
         PingoraAdminService, PingoraHealthService, PrometheusAdminRecorder, admin_host,
         install_prometheus_admin_recorder, run_prometheus_upkeep,

@@ -19,7 +19,7 @@ use super::body_util::{
     BodyFilterOutput, accumulate_stream_buffer, check_body_size_limit, exceeds_body_ceiling, release_stream_buffer,
     suppress_stream_buffer_chunk,
 };
-use crate::http::pingora::context::PingoraRequestCtx;
+use crate::http::exchange::context::RequestCtx;
 
 // -----------------------------------------------------------------------------
 // Response Body Filters
@@ -37,7 +37,7 @@ pub(crate) fn run_response_body(
     pipeline: &FilterPipeline,
     body: &mut Option<Bytes>,
     end_of_stream: bool,
-    ctx: &mut PingoraRequestCtx,
+    ctx: &mut RequestCtx,
 ) -> Result<(), String> {
     if ctx.connection_upgraded {
         return Ok(());
@@ -148,7 +148,7 @@ pub(crate) fn run_response_body(
 /// Called only on success exits: setting the flag before the size checks
 /// and filter runs in the same invocation would mark responses aborted at
 /// end-of-stream as delivered, suppressing the fallback access record.
-fn mark_delivered_at_eos(ctx: &mut PingoraRequestCtx, end_of_stream: bool) {
+fn mark_delivered_at_eos(ctx: &mut RequestCtx, end_of_stream: bool) {
     if end_of_stream {
         ctx.response_delivery_complete = true;
     }

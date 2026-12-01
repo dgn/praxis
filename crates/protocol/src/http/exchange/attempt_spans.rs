@@ -8,10 +8,10 @@
 
 use tracing::Span;
 
-use crate::http::pingora::context::PingoraRequestCtx;
+use crate::http::exchange::context::RequestCtx;
 
 /// Open spans for an attempt at the upstream `address` and `port`.
-pub(crate) fn open_attempt_at(address: &str, port: u16, ctx: &mut PingoraRequestCtx) {
+pub(crate) fn open_attempt_at(address: &str, port: u16, ctx: &mut RequestCtx) {
     close_attempt(ctx);
     if ctx.request_span.is_disabled() {
         return;
@@ -27,7 +27,7 @@ pub(crate) fn open_attempt_at(address: &str, port: u16, ctx: &mut PingoraRequest
 }
 
 /// Drop the attempt's child spans, with the exchange ending before its client.
-pub(crate) fn close_attempt(ctx: &mut PingoraRequestCtx) {
+pub(crate) fn close_attempt(ctx: &mut RequestCtx) {
     let exchange_span = std::mem::replace(&mut ctx.upstream_exchange_span, Span::none());
     exchange_span.in_scope(|| {});
     drop(exchange_span);

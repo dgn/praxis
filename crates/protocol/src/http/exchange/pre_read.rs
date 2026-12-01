@@ -12,7 +12,7 @@ use tracing::debug;
 
 use crate::http::{
     body_limit::{BodyLimitPhase, body_limit_rejection},
-    pingora::context::PingoraRequestCtx,
+    exchange::context::RequestCtx,
 };
 
 // -----------------------------------------------------------------------------
@@ -143,7 +143,7 @@ impl PreReadPass {
     pub(crate) async fn feed(
         &mut self,
         pipeline: &FilterPipeline,
-        ctx: &mut PingoraRequestCtx,
+        ctx: &mut RequestCtx,
         request: &Request,
         chunk: Option<bytes::Bytes>,
     ) -> Result<bool, PreReadStop> {
@@ -254,7 +254,7 @@ impl PreReadPass {
 
     /// Store the pre-read body on `ctx` for forwarding and retry replay,
     /// and return the trusted header mutations the passes emitted.
-    pub(crate) fn finish(self, pipeline: &FilterPipeline, ctx: &mut PingoraRequestCtx) -> PreReadMutations {
+    pub(crate) fn finish(self, pipeline: &FilterPipeline, ctx: &mut RequestCtx) -> PreReadMutations {
         tracing::debug!("storing pre-read body for forwarding by request_body_filter");
         let forwarded = self.eos_body.unwrap_or_else(|| self.buffer.freeze());
 

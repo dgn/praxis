@@ -21,7 +21,7 @@ use super::{
 };
 use crate::http::{
     body_limit::{BodyLimitPhase, body_limit_rejection},
-    pingora::context::PingoraRequestCtx,
+    exchange::context::RequestCtx,
 };
 
 // -----------------------------------------------------------------------------
@@ -86,7 +86,7 @@ pub(crate) struct CanonicalRequestBody(Bytes);
 pub(crate) async fn run_pipeline(
     pipeline: &FilterPipeline,
     mut request: Request,
-    ctx: &mut PingoraRequestCtx,
+    ctx: &mut RequestCtx,
 ) -> Result<PipelineResult, FilterError> {
     let baseline_request_body_mode = ctx.request_body_mode;
     let baseline_response_body_mode = ctx.response_body_mode;

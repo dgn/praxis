@@ -14,7 +14,7 @@ use bytes::Bytes;
 use praxis_core::{config::DEFAULT_MAX_BUFFER_BYTES, connectivity::Upstream};
 use praxis_filter::{BodyBuffer, BodyMode, FilterMetadata, RequestExtensions};
 
-use crate::http::pingora::context::PingoraRequestCtx;
+use crate::http::exchange::context::RequestCtx;
 
 /// Clamp a runtime-selected body mode to the byte ceiling implied by `baseline`.
 ///
@@ -144,7 +144,7 @@ pub(crate) fn release_stream_buffer(
 }
 
 /// Shared fields extracted from an `HttpFilterContext` after body filter
-/// execution. Written back to `PingoraRequestCtx` via [`write_back`].
+/// execution. Written back to `RequestCtx` via [`write_back`].
 ///
 /// [`write_back`]: BodyFilterOutput::write_back
 pub(crate) struct BodyFilterOutput {
@@ -186,7 +186,7 @@ impl BodyFilterOutput {
     }
 
     /// Write the shared fields back to the protocol context.
-    pub(crate) fn write_back(self, ctx: &mut PingoraRequestCtx) {
+    pub(crate) fn write_back(self, ctx: &mut RequestCtx) {
         ctx.cluster = self.cluster;
         ctx.upstream = self.upstream;
         ctx.extensions = self.extensions;

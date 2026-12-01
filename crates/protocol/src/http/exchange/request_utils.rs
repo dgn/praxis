@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use praxis_filter::FilterPipeline;
 
-use crate::http::{exchange::spans::http_version_label, pingora::context::PingoraRequestCtx};
+use crate::http::exchange::{context::RequestCtx, spans::http_version_label};
 
 /// Collapse the route label to a configured path template when one matches.
 ///
@@ -20,7 +20,7 @@ use crate::http::{exchange::spans::http_version_label, pingora::context::Pingora
 /// no templates are configured, which is the default.
 pub(crate) fn templated_route(
     pipeline: &FilterPipeline,
-    ctx: &PingoraRequestCtx,
+    ctx: &RequestCtx,
     metrics_route: Option<::metrics::SharedString>,
 ) -> Option<::metrics::SharedString> {
     let templates = pipeline.route_templates();
@@ -44,7 +44,7 @@ pub(crate) fn create_request_span_for(
     method: &str,
     path: &str,
     headers: &http::HeaderMap,
-    ctx: &PingoraRequestCtx,
+    ctx: &RequestCtx,
 ) -> tracing::Span {
     let path = if path.is_empty() { "/" } else { path };
     let protocol_version = http_version_label(ctx.client_http_version.unwrap_or(http::Version::HTTP_11));

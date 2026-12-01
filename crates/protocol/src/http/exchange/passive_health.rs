@@ -11,8 +11,8 @@ use std::sync::Arc;
 use praxis_core::health::PassiveTransition;
 use praxis_filter::FilterPipeline;
 
-use super::ExchangeFault;
-use crate::http::pingora::{context::PingoraRequestCtx, metrics};
+use super::{ExchangeFault, context::RequestCtx};
+use crate::http::metrics;
 
 // -----------------------------------------------------------------------------
 // Inputs
@@ -93,7 +93,7 @@ pub(crate) fn ended_by_client(error: Option<ErrorOrigin>, upstream_status: Optio
 ///
 /// No-op when no upstream was selected, no health registry is available,
 /// or passive checking is not configured for the cluster.
-pub(crate) fn record(pipeline: &FilterPipeline, error: Option<ErrorOrigin>, ctx: &PingoraRequestCtx) {
+pub(crate) fn record(pipeline: &FilterPipeline, error: Option<ErrorOrigin>, ctx: &RequestCtx) {
     let cluster_name = ctx.cluster.as_ref().or(ctx.metrics_cluster.as_ref());
     let Some(cluster_name) = cluster_name else {
         return;

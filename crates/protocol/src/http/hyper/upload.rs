@@ -31,9 +31,9 @@ use super::{
     failure::{Failure, FailureKind},
     service::Flight,
 };
-use crate::http::{
-    exchange::request_body::{RequestBodyHalt, run_request_body},
-    pingora::context::PingoraRequestCtx,
+use crate::http::exchange::{
+    context::RequestCtx,
+    request_body::{RequestBodyHalt, run_request_body},
 };
 
 // -----------------------------------------------------------------------------
@@ -114,7 +114,7 @@ impl UploadEnd {
 
 impl Upload {
     /// The upload of `body` for a request whose phase left `ctx`.
-    pub(super) fn new(mut body: DownstreamBody, ctx: &PingoraRequestCtx) -> Self {
+    pub(super) fn new(mut body: DownstreamBody, ctx: &RequestCtx) -> Self {
         let mode = if ctx.pre_read_body.is_some() || ctx.retained_adapted_request_body.is_some() {
             Mode::Buffered
         } else if body.is_done() {
@@ -204,7 +204,7 @@ impl Upload {
     /// Refuses retained request trailers on an HTTP/1 upstream.
     pub(super) fn begin(
         &mut self,
-        ctx: &mut PingoraRequestCtx,
+        ctx: &mut RequestCtx,
         h2: bool,
         write_timeout: Option<Duration>,
     ) -> Result<(), UploadEnd> {
@@ -370,7 +370,7 @@ impl Upload {
     /// The whole in-memory body for this attempt: the adapted body when
     /// adaptation ran, else the pre-read body, reseeded for the attempt, or
     /// the copy kept from an earlier one.
-    fn take_buffered(&mut self, ctx: &mut PingoraRequestCtx) -> VecDeque<Bytes> {
+    fn take_buffered(&mut self, ctx: &mut RequestCtx) -> VecDeque<Bytes> {
         let taken = if ctx.retained_adapted_request_body.is_some() {
             ctx.adapted_request_body.take()
         } else {
@@ -465,7 +465,7 @@ mod tests {
         let flight = Flight::for_tests(empty_pipeline());
         let (request, _client) = client_request(b"GET / HTTP/1.1\r\nhost: a\r\n\r\n").await;
         let mut upload = Upload::new(DownstreamBody::new(request.into_body(), None), &flight.ctx);
-        let mut ctx = PingoraRequestCtx::default();
+        let mut ctx = RequestCtx::default();
 
         assert!(upload.begin(&mut ctx, false, None).is_ok());
 

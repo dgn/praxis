@@ -12,7 +12,7 @@
 use praxis_core::grpc::{GrpcCompletion, GrpcStatusCode};
 use tracing::debug;
 
-use crate::http::pingora::context::PingoraRequestCtx;
+use crate::http::exchange::context::RequestCtx;
 
 /// Capture the gRPC completion status from a trailer or header map.
 ///
@@ -20,7 +20,7 @@ use crate::http::pingora::context::PingoraRequestCtx;
 /// block of a Trailers-Only response — a gRPC error is frequently a
 /// single HEADERS frame carrying `grpc-status` with no trailers at all.
 /// A map without `grpc-status` leaves the context untouched.
-pub(crate) fn capture(headers: &http::HeaderMap, ctx: &mut PingoraRequestCtx) {
+pub(crate) fn capture(headers: &http::HeaderMap, ctx: &mut RequestCtx) {
     let Some(completion) = GrpcCompletion::from_headers(headers) else {
         return;
     };
@@ -48,8 +48,8 @@ pub(crate) fn capture(headers: &http::HeaderMap, ctx: &mut PingoraRequestCtx) {
 mod tests {
     use super::*;
 
-    fn make_context() -> PingoraRequestCtx {
-        PingoraRequestCtx::default()
+    fn make_context() -> RequestCtx {
+        RequestCtx::default()
     }
 
     #[test]

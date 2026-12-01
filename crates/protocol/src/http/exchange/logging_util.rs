@@ -12,14 +12,14 @@
 
 use praxis_filter::FilterPipeline;
 
-use crate::http::pingora::context::PingoraRequestCtx;
+use crate::http::exchange::context::RequestCtx;
 
 /// Notify request-completion observers and emit an eligible fallback access record.
 ///
 /// Completion observers run for successful and failed requests. The access
 /// record fallback covers only requests whose normal access-log completion
 /// hook did not run; it bypasses sampling for incomplete requests.
-pub(crate) fn emit_completion_observers(pipeline: &FilterPipeline, status: u16, ctx: &mut PingoraRequestCtx) {
+pub(crate) fn emit_completion_observers(pipeline: &FilterPipeline, status: u16, ctx: &mut RequestCtx) {
     let needs_access_fallback =
         !ctx.response_delivery_complete && !ctx.connection_upgraded && pipeline.contains_filter("access_log");
     let pending_bodyless = FilterPipeline::has_pending_bodyless_access_log(&ctx.extensions);
@@ -58,7 +58,7 @@ pub(crate) fn emit_completion_observers(pipeline: &FilterPipeline, status: u16, 
 
 /// Log an accepted handshake when the HTTP response ends, before tunnel traffic.
 #[cfg(feature = "pingora")]
-pub(crate) fn log_accepted_upgrade(pipeline: &FilterPipeline, ctx: &mut PingoraRequestCtx) {
+pub(crate) fn log_accepted_upgrade(pipeline: &FilterPipeline, ctx: &mut RequestCtx) {
     if !FilterPipeline::has_pending_bodyless_access_log(&ctx.extensions) {
         return;
     }
@@ -80,7 +80,7 @@ pub(crate) fn log_accepted_upgrade(pipeline: &FilterPipeline, ctx: &mut PingoraR
 /// Run response filters during the logging phase if the
 /// response phase never executed (upstream error, filter
 /// rejection, etc.).
-pub(crate) async fn logging_cleanup(pipeline: &FilterPipeline, ctx: &mut PingoraRequestCtx) {
+pub(crate) async fn logging_cleanup(pipeline: &FilterPipeline, ctx: &mut RequestCtx) {
     if !ctx.response_phase_done
         && let Some(mut filter_ctx) = ctx.filter_context_for(pipeline, None)
     {

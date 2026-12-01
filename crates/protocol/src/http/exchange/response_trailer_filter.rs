@@ -7,7 +7,7 @@ use bytes::{Bytes, BytesMut};
 use praxis_filter::FilterPipeline;
 use tracing::debug;
 
-use crate::http::pingora::context::PingoraRequestCtx;
+use crate::http::exchange::context::RequestCtx;
 
 /// Outcome of processing the final body callback and upstream trailers.
 pub(crate) enum TrailerOutcome {
@@ -22,7 +22,7 @@ pub(crate) enum TrailerOutcome {
 pub(crate) fn execute(
     pipeline: &FilterPipeline,
     trailers: &mut http::HeaderMap,
-    ctx: &mut PingoraRequestCtx,
+    ctx: &mut RequestCtx,
 ) -> Result<TrailerOutcome, String> {
     ctx.extensions.insert(praxis_filter::ResponseTrailersPending);
     let synthetic_body = dispatch_synthetic_eof(pipeline, ctx);
@@ -64,10 +64,7 @@ pub(crate) fn execute(
 }
 
 /// Deliver the missing final response-body callback before trailers.
-pub(crate) fn dispatch_synthetic_eof(
-    pipeline: &FilterPipeline,
-    ctx: &mut PingoraRequestCtx,
-) -> Result<Option<Bytes>, String> {
+pub(crate) fn dispatch_synthetic_eof(pipeline: &FilterPipeline, ctx: &mut RequestCtx) -> Result<Option<Bytes>, String> {
     if !ctx.response_delivery_complete && pipeline.body_capabilities().needs_response_body {
         let mut body = None;
         super::response_body::run_response_body(pipeline, &mut body, true, ctx)?;
@@ -118,9 +115,9 @@ mod tests {
 
     use super::*;
 
-    /// Create a minimal `PingoraRequestCtx` for testing.
-    fn make_test_context() -> PingoraRequestCtx {
-        PingoraRequestCtx::default()
+    /// Create a minimal `RequestCtx` for testing.
+    fn make_test_context() -> RequestCtx {
+        RequestCtx::default()
     }
 
     /// Create a minimal `FilterPipeline` for testing.
@@ -211,7 +208,7 @@ mod tests {
         FilterPipeline::build(&mut entries, &registry).unwrap()
     }
 
-    fn probe_context() -> PingoraRequestCtx {
+    fn probe_context() -> RequestCtx {
         let mut ctx = make_test_context();
         ctx.request_snapshot = Some(make_request_snapshot());
         ctx.cached_executed_filter_indices = vec![true];

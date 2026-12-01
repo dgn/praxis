@@ -49,7 +49,7 @@ use super::{
     service::Flight,
     upload::Upload,
 };
-use crate::http::pingora::context::PingoraRequestCtx;
+use crate::http::exchange::context::RequestCtx;
 
 // -----------------------------------------------------------------------------
 // Constants
@@ -403,7 +403,7 @@ impl Service<Request<Incoming>> for Forwarding {
 
 /// The upload of a `POST` whose body the client is still sending, for a
 /// request whose phase left `ctx`, with the client side.
-pub(super) async fn streaming_upload(ctx: &PingoraRequestCtx) -> (Upload, Client) {
+pub(super) async fn streaming_upload(ctx: &RequestCtx) -> (Upload, Client) {
     let (request, client) = client_request(b"POST / HTTP/1.1\r\nhost: a\r\ntransfer-encoding: chunked\r\n\r\n").await;
     let body = DownstreamBody::new(request.into_body(), None);
     (Upload::new(body, ctx), client)

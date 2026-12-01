@@ -15,7 +15,7 @@ use std::{sync::Arc, time::Instant};
 use praxis_core::connectivity::Upstream;
 use tracing::debug;
 
-use crate::http::pingora::context::PingoraRequestCtx;
+use crate::http::exchange::context::RequestCtx;
 
 // -----------------------------------------------------------------------------
 // Test hooks
@@ -122,7 +122,7 @@ pub(crate) struct AttemptTarget<'ctx> {
 ///
 /// Returns why there is nothing to dial: no upstream was selected.
 #[expect(clippy::too_many_lines, reason = "retry orchestration reads clearer as one function")]
-pub(crate) async fn prepare_attempt(ctx: &mut PingoraRequestCtx) -> Result<AttemptTarget<'_>, String> {
+pub(crate) async fn prepare_attempt(ctx: &mut RequestCtx) -> Result<AttemptTarget<'_>, String> {
     #[cfg(any(test, feature = "test-support"))]
     wait_for_upstream_retry_gate(ctx.retries);
 
@@ -257,7 +257,7 @@ pub(crate) fn carry_forward_sni(upstream: &mut Upstream, prior_sni: Option<Arc<s
 }
 
 /// Override connection/read timeouts with the policy's per-try timeout when set.
-pub(crate) fn apply_per_try_timeout(ctx: &PingoraRequestCtx, upstream: &mut Upstream) {
+pub(crate) fn apply_per_try_timeout(ctx: &RequestCtx, upstream: &mut Upstream) {
     let Some(policy) = ctx.retry_policy.as_ref() else {
         return;
     };

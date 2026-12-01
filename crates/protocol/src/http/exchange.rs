@@ -10,6 +10,7 @@
 pub(crate) mod attempt_spans;
 pub(crate) mod body_handling;
 pub(crate) mod body_util;
+pub(crate) mod context;
 mod fault;
 pub(crate) mod header_mutations;
 pub(crate) mod headers;

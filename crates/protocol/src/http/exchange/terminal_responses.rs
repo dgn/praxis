@@ -16,14 +16,14 @@ use super::{
     body_util::clamp_body_mode_to_ceiling,
     headers::{RESPONSE_HOP_BY_HOP, strip_hop_by_hop_header_map, strip_reserved_internal_header_map},
 };
-use crate::http::pingora::context::PingoraRequestCtx;
+use crate::http::exchange::context::RequestCtx;
 
 /// Run response-header filters and persist their request-scoped state.
 #[expect(clippy::too_many_lines, reason = "writeback destructuring")]
 #[expect(clippy::expect_used, reason = "request_snapshot checked via let-else guard above")]
 pub(crate) async fn prepare_terminal_response(
     pipeline: &FilterPipeline,
-    ctx: &mut PingoraRequestCtx,
+    ctx: &mut RequestCtx,
     status: u16,
     headers: http::HeaderMap,
     mut source: Option<&mut dyn StreamingResponseBody>,
@@ -142,7 +142,7 @@ impl Drop for TerminalExtensionLoan<'_, '_> {
 #[expect(clippy::too_many_lines, reason = "writeback destructuring")]
 pub(crate) fn run_parent_terminal_body_filters(
     pipeline: &FilterPipeline,
-    ctx: &mut PingoraRequestCtx,
+    ctx: &mut RequestCtx,
     resp: &praxis_filter::Response,
     body: &mut Option<Bytes>,
     end_of_stream: bool,
@@ -236,7 +236,7 @@ pub(crate) fn prepare_streaming_headers(
 }
 
 /// Enforce an incremental response size limit after raw bytes are counted.
-pub(crate) fn streaming_size_limit_exceeded(ctx: &PingoraRequestCtx, pipeline: &FilterPipeline) -> bool {
+pub(crate) fn streaming_size_limit_exceeded(ctx: &RequestCtx, pipeline: &FilterPipeline) -> bool {
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "BodyMode is non_exhaustive; every other mode has no incremental limit"

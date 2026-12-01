@@ -7,7 +7,8 @@
 //! including duration, body sizes, status classes, and upstream request
 //! attribution.
 
-use crate::http::pingora::{context::PingoraRequestCtx, metrics};
+use super::context::RequestCtx;
+use crate::http::metrics;
 
 /// Emit Prometheus metrics for a completed HTTP request that was answered
 /// with `status_code` (0 when nothing was written) for a request whose
@@ -15,7 +16,7 @@ use crate::http::pingora::{context::PingoraRequestCtx, metrics};
 /// backend-neutral core of `emit_request_metrics`.
 ///
 /// No-op when the Prometheus recorder has not been installed.
-pub(crate) fn emit_request_metrics_for(status_code: u16, request_method: &str, ctx: &PingoraRequestCtx) {
+pub(crate) fn emit_request_metrics_for(status_code: u16, request_method: &str, ctx: &RequestCtx) {
     if !metrics::is_recorder_installed() {
         return;
     }
@@ -57,7 +58,7 @@ pub(crate) fn emit_request_metrics_for(status_code: u16, request_method: &str, c
 ///
 /// Falls back to the request snapshot when the session header has already
 /// been consumed, and to `"UNKNOWN"` when neither carries a method.
-fn request_method_label(request_method: &str, ctx: &PingoraRequestCtx) -> &'static str {
+fn request_method_label(request_method: &str, ctx: &RequestCtx) -> &'static str {
     let raw_method = if request_method.is_empty() {
         ctx.request_snapshot.as_ref().map_or("UNKNOWN", |r| r.method.as_str())
     } else {
@@ -71,7 +72,7 @@ fn request_method_label(request_method: &str, ctx: &PingoraRequestCtx) -> &'stat
 /// Only requests that actually reached an upstream carry an upstream
 /// response status; filter rejections and connect failures never do, and
 /// must not inflate the upstream denominator.
-fn emit_upstream_request_metric(ctx: &PingoraRequestCtx, cluster: &::metrics::SharedString) {
+fn emit_upstream_request_metric(ctx: &RequestCtx, cluster: &::metrics::SharedString) {
     if let Some(upstream_status) = ctx.upstream_response_status
         && let Some(upstream) = ctx.upstream_for_retry.as_ref()
     {
@@ -92,7 +93,7 @@ const FORWARD_PROXY_ENDPOINT: &str = "forward_proxy";
 /// destination is chosen by the client, and the recorder never drops a
 /// series, so labeling it by address would grow one series per destination
 /// without bound; it carries [`FORWARD_PROXY_ENDPOINT`] instead.
-fn endpoint_label(ctx: &PingoraRequestCtx, upstream: &praxis_core::connectivity::Upstream) -> ::metrics::SharedString {
+fn endpoint_label(ctx: &RequestCtx, upstream: &praxis_core::connectivity::Upstream) -> ::metrics::SharedString {
     if ctx.upstream_is_forward_destination {
         ::metrics::SharedString::const_str(FORWARD_PROXY_ENDPOINT)
     } else {
@@ -111,7 +112,7 @@ mod tests {
     use praxis_core::connectivity::{ConnectionOptions, Upstream};
 
     use super::{FORWARD_PROXY_ENDPOINT, endpoint_label};
-    use crate::http::pingora::context::PingoraRequestCtx;
+    use crate::http::exchange::context::RequestCtx;
 
     /// An upstream dialing `address`.
     fn upstream(address: &str) -> Upstream {
@@ -126,7 +127,7 @@ mod tests {
 
     #[test]
     fn configured_endpoints_are_labeled_by_address() {
-        let ctx = PingoraRequestCtx::default();
+        let ctx = RequestCtx::default();
         assert_eq!(&*endpoint_label(&ctx, &upstream("10.0.0.7:8080")), "10.0.0.7:8080");
     }
 
@@ -134,9 +135,9 @@ mod tests {
     fn forward_destinations_share_one_endpoint_label() {
         // Each destination a client names would otherwise add a series the
         // recorder never removes.
-        let ctx = PingoraRequestCtx {
+        let ctx = RequestCtx {
             upstream_is_forward_destination: true,
-            ..PingoraRequestCtx::default()
+            ..RequestCtx::default()
         };
         for address in ["93.184.216.34:80", "[2001:db8::1]:443"] {
             assert_eq!(&*endpoint_label(&ctx, &upstream(address)), FORWARD_PROXY_ENDPOINT);

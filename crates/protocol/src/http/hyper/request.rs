@@ -31,7 +31,7 @@ use crate::http::{
         request_pipeline::{PipelineResult, run_pipeline},
         request_utils::{create_request_span_for, record_exported_trace_id},
     },
-    pingora::metrics,
+    metrics,
 };
 
 // -----------------------------------------------------------------------------

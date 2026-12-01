@@ -24,7 +24,7 @@ use super::body_util::{
 };
 use crate::http::{
     body_limit::{BodyLimitPhase, body_limit_rejection},
-    pingora::context::PingoraRequestCtx,
+    exchange::context::RequestCtx,
 };
 
 // -----------------------------------------------------------------------------
@@ -79,7 +79,7 @@ impl RequestBodyHalt {
 /// exclusively. After it is exhausted this forwards nothing and NEVER falls back
 /// to the canonical `pre_read_body` — falling back would corrupt framing and
 /// violate the #1138 iteration-isolation invariant.
-fn drain_pre_read_body(ctx: &mut PingoraRequestCtx, body: &mut Option<Bytes>) -> bool {
+fn drain_pre_read_body(ctx: &mut RequestCtx, body: &mut Option<Bytes>) -> bool {
     if ctx.retained_adapted_request_body.is_some() {
         *body = ctx.adapted_request_body.as_mut().and_then(VecDeque::pop_front);
         if ctx.adapted_request_body.as_ref().is_none_or(VecDeque::is_empty) {
@@ -110,7 +110,7 @@ pub(crate) async fn run_request_body(
     pipeline: &FilterPipeline,
     body: &mut Option<Bytes>,
     end_of_stream: bool,
-    ctx: &mut PingoraRequestCtx,
+    ctx: &mut RequestCtx,
 ) -> Result<(), RequestBodyHalt> {
     let replay_prefix = std::mem::take(&mut ctx.request_replay_prefix_pending);
     if ctx.connection_upgraded {
@@ -148,7 +148,7 @@ pub(crate) async fn run_request_body(
         && !matches!(ctx.request_body_mode, BodyMode::SizeLimit { .. })
         && exceeds_body_ceiling(Some(limit), prior_bytes, body.as_ref())
     {
-        ctx.stamp_error_type(crate::http::pingora::metrics::ERROR_TYPE_FILTER_REJECT);
+        ctx.stamp_error_type(crate::http::metrics::ERROR_TYPE_FILTER_REJECT);
         ctx.request_body_bytes = attempted;
         return Err(RequestBodyHalt::refused(
             "request body exceeds global body limit",
@@ -163,7 +163,7 @@ pub(crate) async fn run_request_body(
             let exceeded = check_body_size_limit(body.as_ref(), &mut total, max_bytes);
             ctx.request_body_bytes = total;
             if exceeded {
-                ctx.stamp_error_type(crate::http::pingora::metrics::ERROR_TYPE_FILTER_REJECT);
+                ctx.stamp_error_type(crate::http::metrics::ERROR_TYPE_FILTER_REJECT);
                 return Err(RequestBodyHalt::refused(
                     "request body exceeds maximum size",
                     body_limit_rejection(max_bytes, ctx.request_body_bytes, BodyLimitPhase::SizeLimit),
@@ -174,7 +174,7 @@ pub(crate) async fn run_request_body(
 
         BodyMode::StreamBuffer { max_bytes } if !ctx.request_body_released => {
             if accumulate_stream_buffer(body, &mut ctx.request_body_buffer, end_of_stream, max_bytes) {
-                ctx.stamp_error_type(crate::http::pingora::metrics::ERROR_TYPE_FILTER_REJECT);
+                ctx.stamp_error_type(crate::http::metrics::ERROR_TYPE_FILTER_REJECT);
                 ctx.request_body_bytes = attempted;
                 return Err(RequestBodyHalt::refused(
                     "request body exceeds stream_buffer size limit",
@@ -239,7 +239,7 @@ pub(crate) async fn run_request_body(
             Ok(())
         },
         Ok(FilterAction::Reject(rejection)) => {
-            ctx.stamp_error_type(crate::http::pingora::metrics::ERROR_TYPE_FILTER_REJECT);
+            ctx.stamp_error_type(crate::http::metrics::ERROR_TYPE_FILTER_REJECT);
             Err(RequestBodyHalt::refused(
                 "request body rejected by filter pipeline",
                 rejection,
@@ -247,7 +247,7 @@ pub(crate) async fn run_request_body(
         },
         Err(e) => {
             error!(error = %e, "filter pipeline error during request body");
-            ctx.stamp_error_type(crate::http::pingora::metrics::ERROR_TYPE_INTERNAL);
+            ctx.stamp_error_type(crate::http::metrics::ERROR_TYPE_INTERNAL);
             Err(RequestBodyHalt::internal(
                 format!("request body filter error: {e}"),
                 Some(Rejection::status(500)),
@@ -261,7 +261,7 @@ pub(crate) async fn run_request_body(
 /// The ordinary counter below then adds the whole prefix, counting bytes that
 /// were read before a cancelled hook committed its counter while avoiding a
 /// second charge for bytes already recorded. New tail chunks get no credit.
-fn replay_prefix_baseline(ctx: &mut PingoraRequestCtx, body: Option<&Bytes>) -> u64 {
+fn replay_prefix_baseline(ctx: &mut RequestCtx, body: Option<&Bytes>) -> u64 {
     let Some(body) = body else {
         return ctx.request_body_bytes;
     };
@@ -294,7 +294,7 @@ mod tests {
     use bytes::Bytes;
 
     use super::{drain_pre_read_body, run_request_body};
-    use crate::http::pingora::context::PingoraRequestCtx;
+    use crate::http::exchange::context::RequestCtx;
 
     #[tokio::test]
     async fn runtime_body_limit_paths_return_the_shared_rejection()
@@ -792,7 +792,7 @@ mod tests {
     // -------------------------------------------------------------------------
 
     /// Create a default request context for body filter tests.
-    fn make_ctx() -> PingoraRequestCtx {
-        PingoraRequestCtx::default()
+    fn make_ctx() -> RequestCtx {
+        RequestCtx::default()
     }
 }

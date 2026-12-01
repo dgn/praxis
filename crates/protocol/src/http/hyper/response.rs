@@ -34,6 +34,7 @@ use super::{
 use crate::http::{
     exchange::{
         ExchangeFault,
+        context::RequestCtx,
         headers::{RESPONSE_HOP_BY_HOP, strip_hop_by_hop_header_map, strip_reserved_internal_header_map},
         passive_health::ErrorOrigin,
         response_body::run_response_body,
@@ -42,7 +43,7 @@ use crate::http::{
         retry::response_status_retry,
         via,
     },
-    pingora::{context::PingoraRequestCtx, metrics},
+    metrics,
 };
 
 // -----------------------------------------------------------------------------
@@ -192,7 +193,7 @@ fn copy_head(session: &HyperSession, read_timeout: Option<Duration>) -> Result<H
 /// Record the upstream's status for passive health and the client span,
 /// and capture a Trailers-Only gRPC status; returns whether the response
 /// carries no body.
-fn record_upstream_head(ctx: &mut PingoraRequestCtx, response: &praxis_filter::Response) -> bool {
+fn record_upstream_head(ctx: &mut RequestCtx, response: &praxis_filter::Response) -> bool {
     let status = response.status.as_u16();
     ctx.connection_upgraded = false;
     ctx.upstream_response_status = Some(status);
@@ -335,7 +336,7 @@ fn reframe(flight: &mut Flight, head: &mut Head, result: &Result<FilterAction, F
 /// A bodyless upstream's unchanged length describes a representation, not
 /// the empty source or bytes synthesized by EOF filters. When the response
 /// becomes bodyful, drop that metadata; preserve a new length set by filters.
-fn strip_inherited_bodyless_length(ctx: &PingoraRequestCtx, session: &HyperSession, head: &mut Head) {
+fn strip_inherited_bodyless_length(ctx: &RequestCtx, session: &HyperSession, head: &mut Head) {
     if !head.source_bodyless || is_bodyless(ctx, head.response.status) {
         return;
     }
@@ -353,7 +354,7 @@ fn strip_inherited_bodyless_length(ctx: &PingoraRequestCtx, session: &HyperSessi
 
 /// Mark a body whose framing a filter removed as chunked for an HTTP/1.1
 /// client, unless the response carries no body or opens a tunnel.
-fn restore_framing(ctx: &PingoraRequestCtx, head: &mut Head) {
+fn restore_framing(ctx: &RequestCtx, head: &mut Head) {
     let status = head.response.status;
     let no_body = head.bodyless
         || ctx
@@ -472,7 +473,7 @@ fn client_response(status: StatusCode, headers: HeaderMap, body: ProxyBody) -> R
 }
 
 /// Whether a response with `status` to this request carries no body.
-fn is_bodyless(ctx: &PingoraRequestCtx, status: StatusCode) -> bool {
+fn is_bodyless(ctx: &RequestCtx, status: StatusCode) -> bool {
     ctx.request_snapshot
         .as_ref()
         .is_some_and(|request| praxis_filter::bodyless_response(status, &request.method))
@@ -559,7 +560,7 @@ mod tests {
     #[test]
     fn nothing_is_bodyless_without_the_request() {
         assert!(
-            !is_bodyless(&PingoraRequestCtx::default(), StatusCode::NO_CONTENT),
+            !is_bodyless(&RequestCtx::default(), StatusCode::NO_CONTENT),
             "with no request recorded nothing is assumed about the body"
         );
     }
@@ -1356,8 +1357,8 @@ mod tests {
     }
 
     /// A context whose recorded request used `method`.
-    fn ctx_for(method: Method) -> PingoraRequestCtx {
-        let mut ctx = PingoraRequestCtx::default();
+    fn ctx_for(method: Method) -> RequestCtx {
+        let mut ctx = RequestCtx::default();
         ctx.request_snapshot = Some(praxis_filter::Request {
             method,
             uri: "/".parse().unwrap(),
@@ -1383,7 +1384,7 @@ mod tests {
     }
 
     /// [`ctx_for`] with an HTTP/1.1 client.
-    fn http11_ctx(method: Method) -> PingoraRequestCtx {
+    fn http11_ctx(method: Method) -> RequestCtx {
         let mut ctx = ctx_for(method);
         ctx.client_http_version = Some(Version::HTTP_11);
         ctx

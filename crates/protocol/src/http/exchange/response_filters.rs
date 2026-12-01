@@ -6,7 +6,7 @@
 use praxis_filter::{FilterAction, FilterError, FilterPipeline};
 
 use super::{body_util::clamp_body_mode_to_ceiling, response_head};
-use crate::http::pingora::context::PingoraRequestCtx;
+use crate::http::exchange::context::RequestCtx;
 
 /// Run the response pipeline over `resp` and write its request-scoped state
 /// back to `ctx`, returning the result plus whether a filter reported a
@@ -14,7 +14,7 @@ use crate::http::pingora::context::PingoraRequestCtx;
 #[expect(clippy::too_many_lines, reason = "writeback destructuring")]
 pub(crate) async fn run_response_filters(
     pipeline: &FilterPipeline,
-    ctx: &mut PingoraRequestCtx,
+    ctx: &mut RequestCtx,
     resp: &mut praxis_filter::Response,
 ) -> Option<(Result<FilterAction, FilterError>, bool)> {
     let baseline_response_body_mode = ctx.response_body_mode;

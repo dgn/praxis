@@ -37,7 +37,7 @@ use crate::http::{
         headers::strip_reserved_internal_header_map, passive_health::ErrorOrigin, response_body::run_response_body,
         response_trailer_filter, response_trailers,
     },
-    pingora::metrics,
+    metrics,
 };
 
 // -----------------------------------------------------------------------------

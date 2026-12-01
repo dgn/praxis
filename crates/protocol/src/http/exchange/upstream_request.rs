@@ -9,7 +9,7 @@
 use http::Uri;
 
 use super::path_traversal::has_dot_dot_traversal;
-use crate::http::pingora::context::PingoraRequestCtx;
+use crate::http::exchange::context::RequestCtx;
 
 /// Parse a filter-produced path, refusing anything that is not an origin
 /// form this proxy may forward; the backend-neutral core of
@@ -57,7 +57,7 @@ pub(crate) fn rewritten_origin_form(new_path: &str) -> Result<Uri, String> {
 /// representation is replayed; the canonical body is never reseeded once
 /// adaptation ran (preserves the #1138 isolation invariant). A no-op on the
 /// first attempt and when no body writer ran.
-pub(crate) fn reseed_retry_body(ctx: &mut PingoraRequestCtx) {
+pub(crate) fn reseed_retry_body(ctx: &mut RequestCtx) {
     if ctx.retained_adapted_request_body.is_some() {
         if ctx.adapted_request_body.is_none() {
             ctx.adapted_request_body = ctx.retained_adapted_request_body.clone();

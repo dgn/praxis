@@ -6,7 +6,7 @@
 //! Records response-phase attributes (status, route, upstream, cluster)
 //! on the root request span and upstream exchange span.
 
-use crate::http::pingora::context::PingoraRequestCtx;
+use crate::http::exchange::context::RequestCtx;
 
 /// Map an [`http::Version`] to the [OTel `network.protocol.version`] value.
 ///
@@ -30,7 +30,7 @@ pub(crate) fn record_response_span_status(
     status: Option<http::StatusCode>,
     method: &str,
     written_status: Option<u16>,
-    ctx: &PingoraRequestCtx,
+    ctx: &RequestCtx,
 ) {
     if let Some(status) = status {
         let code = status.as_u16();
@@ -63,7 +63,7 @@ pub(crate) fn record_response_span_status(
 }
 
 /// Record the upstream-exchange child span's response fields.
-fn record_upstream_exchange_span(ctx: &PingoraRequestCtx, written_status: Option<u16>) {
+fn record_upstream_exchange_span(ctx: &RequestCtx, written_status: Option<u16>) {
     if ctx.upstream_exchange_span.is_disabled() {
         return;
     }

@@ -19,11 +19,12 @@ use tracing::{debug, warn};
 use super::{listener::ListenerShared, reply::LocalReply};
 use crate::http::{
     exchange::{
+        context::RequestCtx,
         inbound_admission::{AdmissionRequest, admit_inbound},
         max_forwards::parse_max_forwards_header,
         pre_read::trace_response_for,
     },
-    pingora::{context::PingoraRequestCtx, metrics},
+    metrics,
 };
 
 // -----------------------------------------------------------------------------
@@ -36,7 +37,7 @@ use crate::http::{
     clippy::used_underscore_binding,
     reason = "the context names its permits for their only use, being dropped"
 )]
-pub(super) fn admit(listener: &ListenerShared, ctx: &mut PingoraRequestCtx) -> Option<LocalReply> {
+pub(super) fn admit(listener: &ListenerShared, ctx: &mut RequestCtx) -> Option<LocalReply> {
     if let Some(refusal) = pressure_refusal(&listener.overload) {
         return Some(refusal);
     }
@@ -85,7 +86,7 @@ fn pressure_refusal(signal: &praxis_core::overload::Signal) -> Option<LocalReply
     clippy::used_underscore_binding,
     reason = "the context names its permits for their only use, being dropped"
 )]
-fn take_listener_permit(listener: &ListenerShared, ctx: &mut PingoraRequestCtx) -> bool {
+fn take_listener_permit(listener: &ListenerShared, ctx: &mut RequestCtx) -> bool {
     let Some(limit) = &listener.connection_limit else {
         return true;
     };

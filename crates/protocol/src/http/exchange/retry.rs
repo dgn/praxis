@@ -22,14 +22,15 @@ use praxis_core::{
 };
 use tracing::{debug, warn};
 
-use crate::http::pingora::{context::PingoraRequestCtx, metrics};
+use super::context::RequestCtx;
+use crate::http::metrics;
 
 // -----------------------------------------------------------------------------
 // Decision
 // -----------------------------------------------------------------------------
 
 /// A streamed writer's first output has no authoritative Pingora replay copy.
-pub(crate) fn streaming_writer_cannot_replay(ctx: &PingoraRequestCtx) -> bool {
+pub(crate) fn streaming_writer_cannot_replay(ctx: &RequestCtx) -> bool {
     ctx.streaming_request_writer_ran
         && ctx.retained_pre_read_body.is_none()
         && ctx.retained_adapted_request_body.is_none()
@@ -38,7 +39,7 @@ pub(crate) fn streaming_writer_cannot_replay(ctx: &PingoraRequestCtx) -> bool {
 /// Larger of the original input and the final authoritative representation.
 ///
 /// The adapted body, when present, supersedes the earlier canonical body.
-pub(crate) fn replay_body_size(ctx: &PingoraRequestCtx) -> u64 {
+pub(crate) fn replay_body_size(ctx: &RequestCtx) -> u64 {
     let transformed = ctx
         .adapted_request_body_len
         .or(ctx.mutated_request_body_len)
@@ -55,7 +56,7 @@ pub(crate) fn replay_body_size(ctx: &PingoraRequestCtx) -> u64 {
 /// [`praxis_core::retry::should_retry`], which owns the guard sequence.
 #[must_use]
 pub(crate) fn should_retry(
-    ctx: &PingoraRequestCtx,
+    ctx: &RequestCtx,
     policy: &RetryPolicy,
     outcome: RetryOutcome,
     budget: Option<&ClusterRetryState>,
@@ -91,7 +92,7 @@ pub(crate) fn legacy_default_policy() -> Arc<RetryPolicy> {
 /// A `true` result has already counted the retry, armed its backoff and,
 /// under a configured policy, cleared the failed upstream for reselection.
 #[expect(clippy::too_many_lines, reason = "sequential guard checks")]
-pub(crate) fn connect_failure_retry(ctx: &mut PingoraRequestCtx, outcome: RetryOutcome) -> bool {
+pub(crate) fn connect_failure_retry(ctx: &mut RequestCtx, outcome: RetryOutcome) -> bool {
     let cluster = ctx.metrics_cluster_shared.clone().unwrap_or_else(metrics::cluster_none);
     if let Some(start) = ctx.upstream_connect_start.take() {
         metrics::record_upstream_connect_duration(cluster.clone(), start.elapsed().as_secs_f64());
@@ -142,7 +143,7 @@ pub(crate) fn connect_failure_retry(ctx: &mut PingoraRequestCtx, outcome: RetryO
 ///
 /// A `true` result has already counted the retry, armed its backoff and,
 /// under a configured policy, cleared the failed upstream for reselection.
-pub(crate) fn response_status_retry(ctx: &mut PingoraRequestCtx, status: u16) -> bool {
+pub(crate) fn response_status_retry(ctx: &mut RequestCtx, status: u16) -> bool {
     let policy = ctx.retry_policy.clone().unwrap_or_else(legacy_default_policy);
     let outcome = RetryOutcome::StatusCode(status);
     let decision = should_retry(ctx, &policy, outcome, budget_state(ctx));
@@ -164,7 +165,7 @@ pub(crate) fn response_status_retry(ctx: &mut PingoraRequestCtx, status: u16) ->
 
 /// Count an admitted retry: arm its backoff, remember the failed endpoint
 /// and, under a configured policy, clear it for reselection.
-fn arm_retry(ctx: &mut PingoraRequestCtx, policy: &RetryPolicy, backoff: Duration) {
+fn arm_retry(ctx: &mut RequestCtx, policy: &RetryPolicy, backoff: Duration) {
     ctx.retries += 1;
     ctx.pending_backoff = Some(backoff);
     // Legacy (unconfigured) policies keep the historical
@@ -188,7 +189,7 @@ fn arm_retry(ctx: &mut PingoraRequestCtx, policy: &RetryPolicy, backoff: Duratio
 
 /// The cluster counter the retry budget reads, when this request holds a
 /// lease on one.
-fn budget_state(ctx: &PingoraRequestCtx) -> Option<&ClusterRetryState> {
+fn budget_state(ctx: &RequestCtx) -> Option<&ClusterRetryState> {
     ctx.cluster_admission.as_deref().map(AdmissionLease::state)
 }
 
@@ -196,7 +197,7 @@ fn budget_state(ctx: &PingoraRequestCtx) -> Option<&ClusterRetryState> {
 ///
 /// Releasing a lease twice is a no-op, so this runs safely after a phase
 /// that already released, and after one that was cancelled before it could.
-pub(crate) fn release_retry_state(ctx: &mut PingoraRequestCtx) {
+pub(crate) fn release_retry_state(ctx: &mut RequestCtx) {
     if let Some(lease) = ctx.cluster_admission.take()
         && lease.release()
         && ctx.filter_metadata.contains_key("lb.selected")
@@ -212,7 +213,7 @@ pub(crate) fn release_retry_state(ctx: &mut PingoraRequestCtx) {
 /// Release the failed endpoint's in-flight counter and clear the saved
 /// upstream so the next attempt reselects, keeping the SNI that attempt
 /// presented for the reselected upstream to reuse.
-fn clear_for_reselection(ctx: &mut PingoraRequestCtx) {
+fn clear_for_reselection(ctx: &mut RequestCtx) {
     let failed = ctx.upstream_for_retry.take();
     // Body hooks restore a copy here; it must not outlive the attempt's endpoint counter.
     ctx.upstream = None;
@@ -229,7 +230,7 @@ fn clear_for_reselection(ctx: &mut PingoraRequestCtx) {
 }
 
 /// Record `result=exhausted` only when at least one retry was already attempted.
-fn record_retry_exhausted_if_attempted(ctx: &PingoraRequestCtx, cluster: ::metrics::SharedString) {
+fn record_retry_exhausted_if_attempted(ctx: &RequestCtx, cluster: ::metrics::SharedString) {
     if ctx.retries > 0 {
         metrics::record_upstream_retry(cluster, metrics::RETRY_RESULT_EXHAUSTED);
     }
@@ -253,8 +254,8 @@ mod tests {
 
     use super::*;
 
-    fn ctx_idempotent() -> PingoraRequestCtx {
-        let mut ctx = PingoraRequestCtx::default();
+    fn ctx_idempotent() -> RequestCtx {
+        let mut ctx = RequestCtx::default();
         ctx.request_is_idempotent = true;
         ctx
     }
@@ -294,14 +295,14 @@ mod tests {
 
     #[test]
     fn should_retry_blocks_non_idempotent() {
-        let ctx = PingoraRequestCtx::default();
+        let ctx = RequestCtx::default();
         let decision = should_retry(&ctx, &RetryPolicy::legacy_default(), RetryOutcome::ConnectFailure, None);
         assert_eq!(decision, RetryDecision::DoNotRetry);
     }
 
     #[test]
     fn should_retry_allows_non_idempotent_with_opt_in() {
-        let ctx = PingoraRequestCtx::default();
+        let ctx = RequestCtx::default();
         let policy = RetryPolicy {
             allow_non_idempotent: Some(true),
             ..RetryPolicy::legacy_default()
@@ -319,7 +320,7 @@ mod tests {
     }
 
     /// Check that a retained representation makes a connection retry safe.
-    fn assert_body_retryable(ctx: &PingoraRequestCtx, policy: &RetryPolicy, reason: &str) {
+    fn assert_body_retryable(ctx: &RequestCtx, policy: &RetryPolicy, reason: &str) {
         assert!(
             matches!(
                 should_retry(ctx, policy, RetryOutcome::ConnectFailure, None),

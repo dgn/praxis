@@ -15,13 +15,11 @@ use praxis_core::egress::RequestHead;
 use tracing::debug;
 
 use super::failure::{Failure, FailureKind};
-use crate::http::{
-    exchange::{
-        headers::{REQUEST_HOP_BY_HOP, strip_hop_by_hop_header_map, strip_reserved_internal_header_map},
-        upstream_request::rewritten_origin_form,
-        via,
-    },
-    pingora::context::PingoraRequestCtx,
+use crate::http::exchange::{
+    context::RequestCtx,
+    headers::{REQUEST_HOP_BY_HOP, strip_hop_by_hop_header_map, strip_reserved_internal_header_map},
+    upstream_request::rewritten_origin_form,
+    via,
 };
 
 // -----------------------------------------------------------------------------
@@ -36,7 +34,7 @@ use crate::http::{
 /// Returns a [`Failure`] when the request was never snapshotted, a filter
 /// rewrote the path into something that is not an origin form, or the
 /// cluster's base path cannot be applied to the target.
-pub(super) fn request_head(ctx: &PingoraRequestCtx, h2: bool) -> Result<RequestHead, Failure> {
+pub(super) fn request_head(ctx: &RequestCtx, h2: bool) -> Result<RequestHead, Failure> {
     let request = ctx
         .request_snapshot
         .as_ref()
@@ -75,7 +73,7 @@ fn wants_trailers(downstream: &HeaderMap) -> bool {
 
 /// Set `Host`: the cluster's authority override when it has one, else the
 /// HTTP/2 client's `:authority` when the request carried no `Host`.
-fn apply_host(headers: &mut HeaderMap, ctx: &PingoraRequestCtx, authority: Option<&http::uri::Authority>) {
+fn apply_host(headers: &mut HeaderMap, ctx: &RequestCtx, authority: Option<&http::uri::Authority>) {
     if let Some(authority) = ctx.upstream_for_retry.as_ref().and_then(|u| u.authority.as_ref()) {
         debug!(authority = ?authority, "applying upstream authority override");
         headers.insert(header::HOST, authority.clone());
@@ -90,7 +88,7 @@ fn apply_host(headers: &mut HeaderMap, ctx: &PingoraRequestCtx, authority: Optio
 
 /// The origin-form target: the rewritten path, else the client's, with the
 /// cluster's base path in front.
-fn target(ctx: &PingoraRequestCtx, uri: &http::Uri, method: &http::Method) -> Result<String, Failure> {
+fn target(ctx: &RequestCtx, uri: &http::Uri, method: &http::Method) -> Result<String, Failure> {
     let rewritten = ctx
         .rewritten_path
         .as_deref()
@@ -141,7 +139,7 @@ fn with_base_path(path: &str, base: &str, method: &http::Method) -> Result<Strin
 
 /// Frame a body a filter rewrote: its length is authoritative, so the
 /// declared length is replaced and any chunked framing dropped.
-fn apply_body_length(headers: &mut HeaderMap, ctx: &PingoraRequestCtx) {
+fn apply_body_length(headers: &mut HeaderMap, ctx: &RequestCtx) {
     let Some(length) = ctx.adapted_request_body_len.or(ctx.mutated_request_body_len) else {
         return;
     };
@@ -151,7 +149,7 @@ fn apply_body_length(headers: &mut HeaderMap, ctx: &PingoraRequestCtx) {
 
 /// Rewrite `grpc-timeout` with what is left of the gRPC deadline for this
 /// attempt, when the deadline filter asks for propagation.
-fn apply_grpc_deadline(headers: &mut HeaderMap, ctx: &PingoraRequestCtx) {
+fn apply_grpc_deadline(headers: &mut HeaderMap, ctx: &RequestCtx) {
     let Some(deadline) = ctx.extensions.get::<praxis_core::grpc::GrpcDeadline>() else {
         return;
     };
@@ -322,12 +320,12 @@ mod tests {
     // -------------------------------------------------------------------------
 
     /// A context whose request snapshot is `GET target` with `headers`.
-    fn ctx_for(target: &str, headers: &[(&'static str, &'static str)]) -> PingoraRequestCtx {
+    fn ctx_for(target: &str, headers: &[(&'static str, &'static str)]) -> RequestCtx {
         let mut map = HeaderMap::new();
         for (name, value) in headers {
             map.append(*name, HeaderValue::from_static(value));
         }
-        let mut ctx = PingoraRequestCtx::default();
+        let mut ctx = RequestCtx::default();
         ctx.request_snapshot = Some(Request {
             method: http::Method::GET,
             uri: target.parse().unwrap(),

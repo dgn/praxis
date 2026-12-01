@@ -8,14 +8,14 @@
 //! `StreamBuffer` request-body pre-read and before the main request phase.
 //! Facts a head filter publishes (extensions, metadata, filter results,
 //! filter state) are written back to
-//! [`PingoraRequestCtx`](crate::http::pingora::context::PingoraRequestCtx) so the pre-read
+//! [`RequestCtx`](crate::http::exchange::context::RequestCtx) so the pre-read
 //! pass and the request phase observe them; trusted header mutations are
 //! applied physically to the session and request, where they are trusted by
 //! construction because reserved-header validation already ran.
 
 use praxis_filter::{FilterAction, FilterError, FilterPipeline, Request, TrustedHeaderMutation};
 
-use crate::http::pingora::context::PingoraRequestCtx;
+use crate::http::exchange::context::RequestCtx;
 
 /// Run every opted-in filter's `on_request_head` against `request`, write
 /// the published facts back to `ctx`, and return the head action with the
@@ -29,7 +29,7 @@ use crate::http::pingora::context::PingoraRequestCtx;
 pub(crate) async fn run_head_filters(
     pipeline: &FilterPipeline,
     request: &Request,
-    ctx: &mut PingoraRequestCtx,
+    ctx: &mut RequestCtx,
 ) -> Result<(FilterAction, Vec<TrustedHeaderMutation>), FilterError> {
     let (action, mutations) = {
         let mut filter_ctx = ctx.build_filter_context(pipeline, request, None);

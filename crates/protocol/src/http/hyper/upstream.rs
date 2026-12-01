@@ -36,12 +36,13 @@ use super::{
 use crate::http::{
     exchange::{
         attempt_spans::{close_attempt, open_attempt_at},
+        context::RequestCtx,
         passive_health::ErrorOrigin,
         retry::connect_failure_retry,
         upstream_attempt::prepare_attempt,
         upstream_request::reseed_retry_body,
     },
-    pingora::{context::PingoraRequestCtx, metrics},
+    metrics,
 };
 
 // -----------------------------------------------------------------------------
@@ -192,7 +193,7 @@ async fn connect(
 
 /// Record a successful connect: descriptor accounting, connect duration on
 /// a fresh connection, a retry that succeeded, and the attempt spans.
-fn connected(ctx: &mut PingoraRequestCtx, session: &HyperSession) {
+fn connected(ctx: &mut RequestCtx, session: &HyperSession) {
     let reused = session.reused();
     if let Some(fd_admission) = ctx.fd_admission.as_mut() {
         fd_admission.connected(!reused);
@@ -283,7 +284,7 @@ pub(super) fn release(connector: &HyperConnector, session: HyperSession, keepali
 
 /// Record a failed attempt on its spans with a bounded error type, then
 /// close them.
-pub(super) fn record_attempt_failure(failure: &Failure, ctx: &mut PingoraRequestCtx) {
+pub(super) fn record_attempt_failure(failure: &Failure, ctx: &mut RequestCtx) {
     if ctx.upstream_client_span.is_disabled() {
         return;
     }
