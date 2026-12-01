@@ -35,6 +35,8 @@ pub(crate) mod spans;
 #[cfg(feature = "pingora")]
 pub(crate) mod switch;
 pub(crate) mod terminal_responses;
+pub(crate) mod upstream_attempt;
+pub(crate) mod upstream_request;
 pub(crate) mod via;
 
 pub(crate) use fault::ExchangeFault;

@@ -704,7 +704,7 @@ fn rewritten_uri(new_path: &str) -> Result<http::Uri> {
             format!("rewritten path contains scheme or authority: {new_path}"),
         ));
     }
-    if super::super::path_traversal::has_dot_dot_traversal(uri.path()) {
+    if crate::http::exchange::path_traversal::has_dot_dot_traversal(uri.path()) {
         return Err(pingora_core::Error::explain(
             pingora_core::ErrorType::InternalError,
             format!("rewritten path contains '..' traversal: {new_path}"),

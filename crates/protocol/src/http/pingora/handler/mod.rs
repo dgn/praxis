@@ -54,7 +54,7 @@ pub(in crate::http) mod fail_to_proxy;
 pub(in crate::http) mod hop_by_hop;
 /// Pre-pipeline inbound request admission.
 pub(in crate::http) mod inbound_admission;
-use crate::http::exchange::path_traversal;
+#[cfg(feature = "pingora")]
 /// Request body filter hook.
 #[cfg(feature = "pingora")]
 pub(in crate::http) mod request_body_filter;
@@ -99,10 +99,13 @@ mod server_options;
 #[cfg(feature = "pingora")]
 pub(in crate::http) mod span_util;
 
-#[cfg(any(test, feature = "test-support"))]
-pub use upstream_peer::{UpstreamRetryGateRelease, arm_upstream_retry_gate, lock_upstream_retry_gate_tests};
 #[cfg(feature = "pingora")]
 pub use with_body::PingoraHttpHandler;
+
+#[cfg(any(test, feature = "test-support"))]
+pub use crate::http::exchange::upstream_attempt::{
+    UpstreamRetryGateRelease, arm_upstream_retry_gate, lock_upstream_retry_gate_tests,
+};
 
 // -----------------------------------------------------------------------------
 // Load Handler
