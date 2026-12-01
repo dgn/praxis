@@ -24,8 +24,8 @@ use praxis_core::{
 };
 
 use crate::http::{
-    exchange::{reply::ClassifiedError, retry::RetryOutcome},
-    pingora::{handler::health_util::ErrorOrigin, metrics},
+    exchange::{passive_health::ErrorOrigin, reply::ClassifiedError, retry::RetryOutcome},
+    pingora::metrics,
 };
 
 // -----------------------------------------------------------------------------

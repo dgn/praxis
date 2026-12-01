@@ -202,7 +202,7 @@ async fn pump(
         let step = match pulled {
             None => {
                 debug!("downstream disconnected while terminal stream source was pending");
-                flight.error = Some(crate::http::pingora::handler::health_util::ErrorOrigin::Downstream);
+                flight.error = Some(crate::http::exchange::passive_health::ErrorOrigin::Downstream);
                 source.swap_extensions(&mut flight.ctx.extensions);
                 Step::Cancel
             },
@@ -256,7 +256,7 @@ async fn deliver(
             source.swap_extensions(&mut flight.ctx.extensions);
             if relay.data(body.unwrap_or_default()).await.is_err() {
                 debug!("failed to write streaming terminal response body");
-                flight.error = Some(crate::http::pingora::handler::health_util::ErrorOrigin::Downstream);
+                flight.error = Some(crate::http::exchange::passive_health::ErrorOrigin::Downstream);
                 source.swap_extensions(&mut flight.ctx.extensions);
                 return Step::Cancel;
             }
@@ -284,7 +284,7 @@ async fn finish(flight: &mut Flight, relay: &Relay, head: &praxis_filter::Respon
     };
     if delivered.is_err() || relay.end().await.is_err() {
         debug!("failed to finish streaming terminal response");
-        flight.error = Some(crate::http::pingora::handler::health_util::ErrorOrigin::Downstream);
+        flight.error = Some(crate::http::exchange::passive_health::ErrorOrigin::Downstream);
         return Step::Cancel;
     }
     Step::Done
@@ -640,7 +640,7 @@ mod tests {
         assert!(
             matches!(
                 flight.error,
-                Some(crate::http::pingora::handler::health_util::ErrorOrigin::Downstream)
+                Some(crate::http::exchange::passive_health::ErrorOrigin::Downstream)
             ),
             "failed EOF send must retain downstream origin"
         );

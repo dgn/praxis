@@ -35,15 +35,14 @@ use crate::http::{
     exchange::{
         ExchangeFault,
         headers::{RESPONSE_HOP_BY_HOP, strip_hop_by_hop_header_map, strip_reserved_internal_header_map},
+        passive_health::ErrorOrigin,
         response_head, response_trailers,
         retry::response_status_retry,
         via,
     },
     pingora::{
         context::PingoraRequestCtx,
-        handler::{
-            health_util::ErrorOrigin, response_body_filter::run_response_body, response_filter::run_response_filters,
-        },
+        handler::{response_body_filter::run_response_body, response_filter::run_response_filters},
         metrics,
     },
 };

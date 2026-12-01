@@ -33,11 +33,11 @@ use super::{
     upstream::record_attempt_failure,
 };
 use crate::http::{
-    exchange::{headers::strip_reserved_internal_header_map, response_trailer_filter, response_trailers},
-    pingora::{
-        handler::{health_util::ErrorOrigin, response_body_filter::run_response_body},
-        metrics,
+    exchange::{
+        headers::strip_reserved_internal_header_map, passive_health::ErrorOrigin, response_trailer_filter,
+        response_trailers,
     },
+    pingora::{handler::response_body_filter::run_response_body, metrics},
 };
 
 // -----------------------------------------------------------------------------

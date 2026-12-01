@@ -32,7 +32,7 @@ use super::{
     request::{self, RequestPhase},
     terminal, upstream,
 };
-use crate::http::pingora::{context::PingoraRequestCtx, handler::health_util::ErrorOrigin};
+use crate::http::{exchange::passive_health::ErrorOrigin, pingora::context::PingoraRequestCtx};
 
 // -----------------------------------------------------------------------------
 // Entry Point

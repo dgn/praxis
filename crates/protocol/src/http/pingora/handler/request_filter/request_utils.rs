@@ -15,9 +15,10 @@ use pingora_proxy::Session;
 use praxis_core::connectivity::normalize_mapped_ipv4;
 use praxis_filter::FilterPipeline;
 
+use super::super::super::context::PingoraRequestCtx;
 #[cfg(feature = "pingora")]
 use super::super::super::convert::request_header_from_session;
-use super::super::{super::context::PingoraRequestCtx, span_util::http_version_label};
+use crate::http::exchange::spans::http_version_label;
 
 /// Populate the request snapshot and client address for a pre-pipeline exit.
 ///

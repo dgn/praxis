@@ -320,10 +320,10 @@ mod tests {
 
     use super::*;
     use crate::http::{
+        exchange::passive_health::ErrorOrigin,
         hyper::test_utils::{
             BodyHook, Client, Pull, Script, Source, client_request, empty_pipeline, scripted_pipeline,
         },
-        pingora::handler::health_util::ErrorOrigin,
     };
 
     #[tokio::test]

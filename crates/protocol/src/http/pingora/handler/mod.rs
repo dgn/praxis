@@ -31,7 +31,6 @@ use tokio::sync::Semaphore;
 #[cfg(feature = "pingora")]
 use tracing::debug;
 
-use super::metrics;
 // Rules that moved to `http::exchange`, still reached through this module by its hooks.
 use crate::http::exchange::body_util;
 #[cfg(feature = "pingora")]
@@ -81,8 +80,10 @@ mod with_body;
 #[cfg(test)]
 mod body_model_tests;
 /// Passive health checking utilities.
+#[cfg(feature = "pingora")]
 pub(in crate::http) mod health_util;
 /// Request metrics emission utilities.
+#[cfg(feature = "pingora")]
 pub(in crate::http) mod metrics_util;
 /// Pingora error classification for the retry engine.
 #[cfg(feature = "pingora")]
@@ -91,6 +92,7 @@ pub(in crate::http) mod retry_util;
 #[cfg(feature = "pingora")]
 mod server_options;
 /// Span attribute recording for request tracing.
+#[cfg(feature = "pingora")]
 pub(in crate::http) mod span_util;
 
 #[cfg(any(test, feature = "test-support"))]
@@ -1360,7 +1362,7 @@ mod tests {
     #[test]
     fn http_version_label_http_09() {
         assert_eq!(
-            span_util::http_version_label(http::Version::HTTP_09),
+            crate::http::exchange::spans::http_version_label(http::Version::HTTP_09),
             "0.9",
             "HTTP/0.9 should map to '0.9'"
         );
@@ -1369,7 +1371,7 @@ mod tests {
     #[test]
     fn http_version_label_http_10() {
         assert_eq!(
-            span_util::http_version_label(http::Version::HTTP_10),
+            crate::http::exchange::spans::http_version_label(http::Version::HTTP_10),
             "1.0",
             "HTTP/1.0 should map to '1.0'"
         );
@@ -1378,7 +1380,7 @@ mod tests {
     #[test]
     fn http_version_label_http_11() {
         assert_eq!(
-            span_util::http_version_label(http::Version::HTTP_11),
+            crate::http::exchange::spans::http_version_label(http::Version::HTTP_11),
             "1.1",
             "HTTP/1.1 should map to '1.1'"
         );
@@ -1387,7 +1389,7 @@ mod tests {
     #[test]
     fn http_version_label_http_2() {
         assert_eq!(
-            span_util::http_version_label(http::Version::HTTP_2),
+            crate::http::exchange::spans::http_version_label(http::Version::HTTP_2),
             "2",
             "HTTP/2 should map to '2'"
         );
@@ -1396,7 +1398,7 @@ mod tests {
     #[test]
     fn http_version_label_http_3() {
         assert_eq!(
-            span_util::http_version_label(http::Version::HTTP_3),
+            crate::http::exchange::spans::http_version_label(http::Version::HTTP_3),
             "3",
             "HTTP/3 should map to '3'"
         );

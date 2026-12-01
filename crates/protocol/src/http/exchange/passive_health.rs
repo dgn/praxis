@@ -6,7 +6,13 @@
 //! The adapters record the observation against the health registry; whether
 //! there is one to record, and which, is decided here.
 
+use std::sync::Arc;
+
+use praxis_core::health::PassiveTransition;
+use praxis_filter::FilterPipeline;
+
 use super::ExchangeFault;
+use crate::http::pingora::{context::PingoraRequestCtx, metrics};
 
 // -----------------------------------------------------------------------------
 // Inputs
@@ -76,6 +82,83 @@ pub(crate) fn observe(
 /// nor the circuit breaker may count it.
 pub(crate) fn ended_by_client(error: Option<ErrorOrigin>, upstream_status: Option<u16>) -> bool {
     upstream_status.is_none() && error == Some(ErrorOrigin::Downstream)
+}
+
+// -----------------------------------------------------------------------------
+// Recording
+// -----------------------------------------------------------------------------
+
+/// Record a passive health observation for the selected upstream endpoint
+/// from the origin of the error that ended the request, if any.
+///
+/// No-op when no upstream was selected, no health registry is available,
+/// or passive checking is not configured for the cluster.
+pub(crate) fn record(pipeline: &FilterPipeline, error: Option<ErrorOrigin>, ctx: &PingoraRequestCtx) {
+    let cluster_name = ctx.cluster.as_ref().or(ctx.metrics_cluster.as_ref());
+    let Some(cluster_name) = cluster_name else {
+        return;
+    };
+    let Some(idx) = ctx.selected_endpoint_index else {
+        return;
+    };
+    let Some(registry) = pipeline.health_registry() else {
+        return;
+    };
+    let Some(health) = registry.get(cluster_name) else {
+        return;
+    };
+
+    let is_failure = match observe(ctx.upstream_contacted, ctx.upstream_response_status, ctx.fault, error) {
+        Observation::Skip => return,
+        Observation::Success => false,
+        Observation::Failure => true,
+    };
+    apply_passive_threshold(health, idx, cluster_name, is_failure);
+}
+
+/// Apply passive health threshold for a single endpoint observation.
+pub(crate) fn apply_passive_threshold(
+    health: &praxis_core::health::ClusterHealthEntry,
+    idx: usize,
+    cluster_name: &Arc<str>,
+    is_failure: bool,
+) {
+    match health.observe_passive(idx, is_failure) {
+        Some(PassiveTransition::Unhealthy { threshold }) => {
+            tracing::warn!(
+                cluster = %cluster_name,
+                endpoint_index = idx,
+                threshold,
+                "passive health: endpoint marked unhealthy"
+            );
+            emit_passive_health_transition(health, cluster_name, metrics::HEALTH_RESULT_UNHEALTHY);
+        },
+        Some(PassiveTransition::Recovered { threshold }) => {
+            tracing::info!(
+                cluster = %cluster_name,
+                endpoint_index = idx,
+                threshold,
+                "passive health: endpoint recovered"
+            );
+            emit_passive_health_transition(health, cluster_name, metrics::HEALTH_RESULT_HEALTHY);
+        },
+        None => {},
+    }
+}
+
+/// Refresh health gauges and increment the transition counter after a passive flip.
+fn emit_passive_health_transition(
+    health: &praxis_core::health::ClusterHealthEntry,
+    cluster_name: &Arc<str>,
+    result: &'static str,
+) {
+    let (healthy, total) = metrics::count_healthy_endpoints(health);
+    metrics::record_health_transition(
+        ::metrics::SharedString::from(Arc::clone(cluster_name)),
+        result,
+        healthy,
+        total,
+    );
 }
 
 // -----------------------------------------------------------------------------

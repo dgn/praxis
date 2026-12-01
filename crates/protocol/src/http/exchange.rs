@@ -13,10 +13,12 @@ pub(crate) mod headers;
 pub(crate) mod logging_util;
 pub(crate) mod passive_health;
 pub(crate) mod reply;
+pub(crate) mod request_metrics;
 pub(crate) mod response_head;
 pub(crate) mod response_trailer_filter;
 pub(crate) mod response_trailers;
 pub(crate) mod retry;
+pub(crate) mod spans;
 #[cfg(feature = "pingora")]
 pub(crate) mod switch;
 pub(crate) mod via;

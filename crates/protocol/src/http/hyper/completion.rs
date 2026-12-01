@@ -14,16 +14,12 @@ use http::StatusCode;
 use tracing::{Instrument as _, Span};
 
 use super::service::Flight;
-use crate::http::{
-    exchange::{
-        logging_util::{emit_completion_observers, logging_cleanup},
-        passive_health,
-        retry::release_retry_state,
-    },
-    pingora::handler::{
-        health_util::record_passive_health_outcome, metrics_util::emit_request_metrics_for,
-        span_util::record_response_span_status,
-    },
+use crate::http::exchange::{
+    logging_util::{emit_completion_observers, logging_cleanup},
+    passive_health,
+    request_metrics::emit_request_metrics_for,
+    retry::release_retry_state,
+    spans::record_response_span_status,
 };
 
 // -----------------------------------------------------------------------------
@@ -52,7 +48,7 @@ async fn finish(flight: &mut Flight) {
     let pipeline = &flight.pipeline;
     let ctx = &mut flight.ctx;
     emit_request_metrics_for(flight.written_status, flight.method.as_str(), ctx);
-    record_passive_health_outcome(pipeline, flight.error, ctx);
+    passive_health::record(pipeline, flight.error, ctx);
     release_retry_state(ctx);
     ctx.ended_by_client = passive_health::ended_by_client(flight.error, ctx.upstream_response_status);
     logging_cleanup(pipeline, ctx).await;
@@ -98,9 +94,9 @@ mod tests {
 
     use super::*;
     use crate::http::{
+        exchange::passive_health::ErrorOrigin,
         hyper::test_utils::empty_pipeline,
         metrics::{install_prometheus_recorder, render_prometheus},
-        pingora::handler::health_util::ErrorOrigin,
     };
 
     #[tokio::test]
