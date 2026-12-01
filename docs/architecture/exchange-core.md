@@ -21,12 +21,30 @@ of plain values. An adapter hook does three things: translate, ask, act.
 
 ## Modules
 
+Decisions, each a function of plain values with a table test:
+
 | Module | Decides |
 | ------ | ------- |
 | `fault` | `ExchangeFault`: why an exchange that reached an upstream did not end as that upstream's answer, and what retry, passive health and the attempt spans do about it. Recorded once on the request context with `fail_exchange`. |
 | `response_head` | Whether a body follows a response head, and the framing an HTTP/1.1 client needs after response filters ran. |
 | `switch` | Admission of a `101 Switching Protocols` response, as the upstream sent it and again after response filters. Pingora only until the hyper backend tunnels upgrades. |
-| `passive_health` | What a finished exchange says about its endpoint: skip, success or failure. |
+| `passive_health` | What a finished exchange says about its endpoint (skip, success or failure), and recording it. |
+| `via` | The `Via` field to forward. |
+| `headers` | Hop-by-hop and reserved-header stripping on plain header maps. |
+| `reply` | The client reply for a classified proxy error, and the gRPC answers that stand in for one. |
+
+Shared machinery both backends run over the request context:
+
+| Module | Does |
+| ------ | ---- |
+| `retry` | The retry engine: decide, arm the retry, release its state. |
+| `request_body`, `response_body`, `response_filters`, `response_trailer_filter`, `body_util` | The body and response pipelines. |
+| `response_trailers` | Capture how a gRPC call ended. |
+| `attempt_spans`, `spans`, `request_metrics`, `logging_util` | Spans, metrics and completion observers for one request. |
+
+A handler module that keeps the name of a moved one (`retry_util`,
+`health_util`, `via`, `request_body_filter`, ...) holds only the Pingora
+wrapper: it converts a Pingora session or error and calls `exchange`.
 
 ## Adding a rule
 
@@ -40,20 +58,22 @@ site that raises it.
 
 ## Not yet moved
 
-The handler modules below are still shared from
-`http::pingora::handler` and mix rules with Pingora calls. Each is a
-candidate for the same split:
-
-- `retry_util`, `retry`: retry eligibility and replay safety.
-- `fail_to_proxy`: the client reply for a proxy error.
-- `request_filter`, `request_body_filter`, `response_body_filter`: body
-  mode and pipeline result handling.
-- `hop_by_hop`, `via`, `response_trailers`: header rules, already free of
-  Pingora types in most of their functions.
-- `PingoraRequestCtx`: the per-request state both backends share. Its
-  outcome fields (`pending_rejection`, `rejection_cleanup_pending`,
-  `error_type`, `ended_by_client`) belong behind `ExchangeFault` and a
-  single outcome value.
+- `request_filter` (request head, pre-read body, terminal responses) and
+  `inbound_admission`: the request side, still shared from
+  `http::pingora::handler` and mixed with Pingora calls.
+- `upstream_peer::prepare_attempt` and the retry-body helpers in
+  `upstream_request`.
+- `PingoraRequestCtx`: the per-request state both backends share, still
+  named for one of them. `pending_rejection` and `rejection_cleanup_pending`
+  are Pingora's way of carrying a rejection across its error boundary and
+  belong to that adapter, not to the shared state.
+- The error tables. Each backend maps its own error type to a client
+  reply, a span label, a metric label and a retry outcome; a shared failure
+  kind would let those four tables exist once.
+- The sub-request client in `praxis-core`, which hedged attempts and
+  callouts use, applies its own copy of some of these rules.
+- The unit tests of the moved body pipelines still drive them through the
+  Pingora hooks.
 
 ## Related
 
