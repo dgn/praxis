@@ -32,14 +32,14 @@ use super::{
     upstream::{Outcome, after_failure, record_attempt_failure, release},
 };
 use crate::http::{
-    exchange::ExchangeFault,
+    exchange::{ExchangeFault, response_head},
     pingora::{
         context::PingoraRequestCtx,
         handler::{
             health_util::ErrorOrigin,
             hop_by_hop::{RESPONSE_HOP_BY_HOP, strip_hop_by_hop_header_map, strip_reserved_internal_header_map},
             response_body_filter::run_response_body,
-            response_filter::{restore_http11_framing, run_response_filters, successful_connect_tunnel},
+            response_filter::run_response_filters,
             response_trailers,
             retry_util::response_status_retry,
             via::append_map_via,
@@ -236,7 +236,7 @@ async fn run_filters(
 fn close_connection_on_drain(flight: &Flight, response: &mut praxis_filter::Response) {
     if matches!(flight.lifecycle.phase(), LifecyclePhase::Draining)
         && flight.version != Version::HTTP_2
-        && !successful_connect_tunnel(
+        && !response_head::successful_connect_tunnel(
             &flight
                 .ctx
                 .request_snapshot
@@ -358,12 +358,12 @@ fn strip_inherited_bodyless_length(ctx: &PingoraRequestCtx, session: &HyperSessi
 /// client, unless the response carries no body or opens a tunnel.
 fn restore_framing(ctx: &PingoraRequestCtx, head: &mut Head) {
     let status = head.response.status;
-    let tunnel = ctx
-        .request_snapshot
-        .as_ref()
-        .is_some_and(|request| successful_connect_tunnel(&request.method, status));
-    let no_body = head.bodyless || is_bodyless(ctx, status) || tunnel;
-    restore_http11_framing(&mut head.response, ctx.client_http_version, no_body);
+    let no_body = head.bodyless
+        || ctx
+            .request_snapshot
+            .as_ref()
+            .is_some_and(|request| response_head::has_no_body(&request.method, status));
+    response_head::restore_http11_framing(&mut head.response, ctx.client_http_version, no_body);
 }
 
 /// The answer for a head the response phase let through: a bodyless one

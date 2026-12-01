@@ -25,6 +25,7 @@ use super::{
 };
 #[cfg(feature = "pingora")]
 use crate::http::exchange::ExchangeFault;
+use crate::http::exchange::response_head;
 
 // -----------------------------------------------------------------------------
 // Response Filters
@@ -185,30 +186,21 @@ pub(super) async fn execute(
             ));
         }
     }
-    let rewritten_is_bodyless = ctx
-        .request_snapshot
-        .as_ref()
-        .is_some_and(|request| praxis_filter::bodyless_response(resp.status, &request.method));
-    let is_connect_tunnel = ctx
-        .request_snapshot
-        .as_ref()
-        .is_some_and(|request| successful_connect_tunnel(&request.method, resp.status));
-    let reframed_event_stream = matches!(
+    // The pipeline ran, so the request snapshot exists; an upgrade response
+    // is already bodyless by its upstream status.
+    let no_body = is_bodyless
+        || ctx
+            .request_snapshot
+            .as_ref()
+            .is_some_and(|request| response_head::has_no_body(&request.method, resp.status));
+    let proceeds = matches!(
         &result,
         Ok(FilterAction::Continue | FilterAction::Release | FilterAction::BodyDone)
-    ) && reframe_http11_event_stream(
-        &mut resp,
-        ctx.client_http_version,
-        is_bodyless || rewritten_is_bodyless || is_connect_tunnel || is_upgrade_response,
     );
-    let restored_chunked_framing = matches!(
-        &result,
-        Ok(FilterAction::Continue | FilterAction::Release | FilterAction::BodyDone)
-    ) && restore_http11_framing(
-        &mut resp,
-        ctx.client_http_version,
-        is_bodyless || rewritten_is_bodyless || is_connect_tunnel || is_upgrade_response,
-    );
+    let reframed_event_stream =
+        proceeds && response_head::reframe_http11_event_stream(&mut resp, ctx.client_http_version, no_body);
+    let restored_chunked_framing =
+        proceeds && response_head::restore_http11_framing(&mut resp, ctx.client_http_version, no_body);
     // A filter may rearrange the header name sequence without changing the
     // header count, so the count alone cannot decide whether the direct
     // write-back is safe. Re-fingerprint and treat any change to the name
@@ -233,56 +225,6 @@ pub(super) async fn execute(
         });
     }
     handle_response_result(result, upstream_response, resp, headers_modified, is_bodyless, ctx)
-}
-
-/// A successful CONNECT switches to tunnel bytes instead of a response body.
-pub(in crate::http) fn successful_connect_tunnel(method: &http::Method, status: http::StatusCode) -> bool {
-    method == http::Method::CONNECT && status.is_success()
-}
-
-/// Use chunked framing for HTTP/1.1 event streams so Pingora flushes each
-/// event instead of retaining small writes until the declared body completes.
-#[cfg(feature = "pingora")]
-fn reframe_http11_event_stream(
-    resp: &mut praxis_filter::Response,
-    client_version: Option<http::Version>,
-    is_bodyless: bool,
-) -> bool {
-    let is_event_stream = resp
-        .headers
-        .get(http::header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.split(';').next())
-        .is_some_and(|media_type| media_type.trim().eq_ignore_ascii_case("text/event-stream"));
-    if client_version != Some(http::Version::HTTP_11) || is_bodyless || !is_event_stream {
-        return false;
-    }
-    resp.headers.remove(http::header::CONTENT_LENGTH).is_some()
-}
-
-/// Reframe a body rewritten by a filter so an HTTP/1.1 connection can persist
-/// under [RFC 9112 Section 6.3] and [RFC 9112 Section 9.3].
-///
-/// [RFC 9112 Section 6.3]: https://datatracker.ietf.org/doc/html/rfc9112#section-6.3
-/// [RFC 9112 Section 9.3]: https://datatracker.ietf.org/doc/html/rfc9112#section-9.3
-pub(in crate::http) fn restore_http11_framing(
-    resp: &mut praxis_filter::Response,
-    client_version: Option<http::Version>,
-    is_bodyless: bool,
-) -> bool {
-    if client_version != Some(http::Version::HTTP_11)
-        || is_bodyless
-        || resp.headers.contains_key(http::header::CONTENT_LENGTH)
-        || resp.headers.contains_key(http::header::TRANSFER_ENCODING)
-    {
-        return false;
-    }
-
-    let _old = resp.headers.insert(
-        http::header::TRANSFER_ENCODING,
-        http::HeaderValue::from_static("chunked"),
-    );
-    true
 }
 
 /// Run the response pipeline and capture the result plus header-modified flag.
@@ -340,7 +282,7 @@ pub(in crate::http) async fn run_response_filters(
             fctx.attempted_endpoints,
         )
     };
-    let headers_modified = strip_no_content_framing(resp) || headers_modified;
+    let headers_modified = response_head::strip_no_content_framing(resp) || headers_modified;
     ctx.cluster = cluster;
     ctx.response_body_mode =
         clamp_body_mode_to_ceiling(response_body_mode, baseline_response_body_mode, pipeline.buffer_cap());
@@ -352,20 +294,6 @@ pub(in crate::http) async fn run_response_filters(
     ctx.cached_body_done_indices = body_done;
     ctx.attempted_endpoints = attempted_endpoints;
     Some((r, headers_modified))
-}
-
-/// Remove forbidden switching and 204 framing after filters have had their last header edit.
-/// HEAD and 304 may retain a hypothetical representation length.
-fn strip_no_content_framing(resp: &mut praxis_filter::Response) -> bool {
-    if !matches!(
-        resp.status,
-        http::StatusCode::SWITCHING_PROTOCOLS | http::StatusCode::NO_CONTENT
-    ) {
-        return false;
-    }
-    let length = resp.headers.remove(http::header::CONTENT_LENGTH).is_some();
-    let transfer = resp.headers.remove(http::header::TRANSFER_ENCODING).is_some();
-    length || transfer
 }
 
 /// Map the filter pipeline result to a Pingora Result, restoring headers on success.
@@ -592,50 +520,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn event_stream_http11_reframes_and_restores_chunking() {
-        let mut resp = event_response("Text/Event-Stream; charset=utf-8");
-        assert!(reframe_http11_event_stream(
-            &mut resp,
-            Some(http::Version::HTTP_11),
-            false
-        ));
-        assert!(!resp.headers.contains_key(http::header::CONTENT_LENGTH));
-        assert!(restore_http11_framing(&mut resp, Some(http::Version::HTTP_11), false));
-        assert_eq!(resp.headers.get(http::header::TRANSFER_ENCODING).unwrap(), "chunked");
-    }
-
-    #[test]
-    fn event_stream_framing_preserves_bodyless_and_other_protocols() {
-        for (version, bodyless) in [
-            (Some(http::Version::HTTP_11), true),
-            (Some(http::Version::HTTP_10), false),
-            (Some(http::Version::HTTP_2), false),
-            (None, false),
-        ] {
-            let mut resp = event_response("text/event-stream");
-            assert!(!reframe_http11_event_stream(&mut resp, version, bodyless));
-            assert_eq!(resp.headers.get(http::header::CONTENT_LENGTH).unwrap(), "16");
-        }
-    }
-
-    #[test]
-    fn non_event_content_type_preserves_content_length() {
-        for content_type in [
-            "application/json",
-            "text/event-stream-other",
-            "text/plain; x=text/event-stream",
-        ] {
-            let mut resp = event_response(content_type);
-            assert!(!reframe_http11_event_stream(
-                &mut resp,
-                Some(http::Version::HTTP_11),
-                false
-            ));
-            assert_eq!(resp.headers.get(http::header::CONTENT_LENGTH).unwrap(), "16");
-        }
-    }
-
     /// Create a response with a finite content length and a supplied media type.
     fn event_response(content_type: &str) -> praxis_filter::Response {
         let mut headers = http::HeaderMap::new();
@@ -648,89 +532,6 @@ mod tests {
             headers,
             status: http::StatusCode::OK,
         }
-    }
-
-    #[test]
-    fn removed_content_length_restores_only_http11_body_framing() {
-        for version in [http::Version::HTTP_10, http::Version::HTTP_2] {
-            let mut resp = praxis_filter::Response {
-                headers: http::HeaderMap::new(),
-                status: http::StatusCode::OK,
-            };
-            assert!(!restore_http11_framing(&mut resp, Some(version), false));
-            assert!(!resp.headers.contains_key(http::header::TRANSFER_ENCODING));
-        }
-
-        let mut resp = praxis_filter::Response {
-            headers: http::HeaderMap::new(),
-            status: http::StatusCode::OK,
-        };
-        assert!(restore_http11_framing(&mut resp, Some(http::Version::HTTP_11), false));
-        assert_eq!(resp.headers.get(http::header::TRANSFER_ENCODING).unwrap(), "chunked");
-    }
-
-    #[test]
-    fn removed_transfer_encoding_restores_http11_framing() {
-        let mut resp = praxis_filter::Response {
-            headers: http::HeaderMap::new(),
-            status: http::StatusCode::OK,
-        };
-        resp.headers.insert(
-            http::header::TRANSFER_ENCODING,
-            http::HeaderValue::from_static("chunked"),
-        );
-        resp.headers.remove(http::header::TRANSFER_ENCODING);
-        assert!(restore_http11_framing(&mut resp, Some(http::Version::HTTP_11), false));
-        assert_eq!(resp.headers.get(http::header::TRANSFER_ENCODING).unwrap(), "chunked");
-    }
-
-    #[test]
-    fn bodyless_responses_are_not_reframed() {
-        let mut resp = praxis_filter::Response {
-            headers: http::HeaderMap::new(),
-            status: http::StatusCode::OK,
-        };
-        assert!(!restore_http11_framing(&mut resp, Some(http::Version::HTTP_11), true));
-        assert!(!resp.headers.contains_key(http::header::TRANSFER_ENCODING));
-    }
-
-    #[test]
-    fn successful_connect_tunnel_is_not_reframed() {
-        let mut resp = praxis_filter::Response {
-            headers: http::HeaderMap::new(),
-            status: http::StatusCode::OK,
-        };
-        let is_connect_tunnel = successful_connect_tunnel(&http::Method::CONNECT, resp.status);
-        assert!(!successful_connect_tunnel(
-            &http::Method::CONNECT,
-            http::StatusCode::BAD_GATEWAY
-        ));
-        assert!(!successful_connect_tunnel(&http::Method::GET, resp.status));
-        assert!(!restore_http11_framing(
-            &mut resp,
-            Some(http::Version::HTTP_11),
-            is_connect_tunnel
-        ));
-        assert!(!resp.headers.contains_key(http::header::TRANSFER_ENCODING));
-    }
-
-    #[test]
-    fn existing_length_or_chunking_is_preserved() {
-        let mut resp = praxis_filter::Response {
-            headers: http::HeaderMap::new(),
-            status: http::StatusCode::OK,
-        };
-        resp.headers
-            .insert(http::header::CONTENT_LENGTH, http::HeaderValue::from_static("2"));
-        assert!(!restore_http11_framing(&mut resp, Some(http::Version::HTTP_11), false));
-        assert!(!resp.headers.contains_key(http::header::TRANSFER_ENCODING));
-        resp.headers.remove(http::header::CONTENT_LENGTH);
-        resp.headers.insert(
-            http::header::TRANSFER_ENCODING,
-            http::HeaderValue::from_static("chunked"),
-        );
-        assert!(!restore_http11_framing(&mut resp, Some(http::Version::HTTP_11), false));
-        assert_eq!(resp.headers.get(http::header::TRANSFER_ENCODING).unwrap(), "chunked");
     }
 
     #[tokio::test]

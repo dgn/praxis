@@ -8,5 +8,6 @@
 //! they can be tested without a session.
 
 mod fault;
+pub(crate) mod response_head;
 
 pub(crate) use fault::ExchangeFault;
