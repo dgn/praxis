@@ -31,6 +31,7 @@ pub(crate) mod retry;
 pub(crate) mod spans;
 #[cfg(feature = "pingora")]
 pub(crate) mod switch;
+pub(crate) mod terminal_responses;
 pub(crate) mod via;
 
 pub(crate) use fault::ExchangeFault;
