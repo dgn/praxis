@@ -348,6 +348,7 @@ mod tests {
 
     use super::*;
     use crate::http::{
+        exchange::request_body::RequestBodyHalt,
         hyper::{
             failure::FailureKind,
             listener::ConnectionFacts,
@@ -356,7 +357,6 @@ mod tests {
                 Client, Upstream, client_request, empty_pipeline, listener_shared, streaming_upload, truncated_upload,
             },
         },
-        pingora::handler::request_body_filter::RequestBodyHalt,
     };
 
     #[test]

@@ -55,10 +55,12 @@ pub(in crate::http) mod inbound_admission;
 /// Path dot-dot traversal detection.
 mod path_traversal;
 /// Request body filter hook.
+#[cfg(feature = "pingora")]
 pub(in crate::http) mod request_body_filter;
 /// Request filter hook.
 pub(in crate::http) mod request_filter;
 /// Response body filter hook.
+#[cfg(feature = "pingora")]
 pub(in crate::http) mod response_body_filter;
 /// Response filter hook.
 pub(in crate::http) mod response_filter;

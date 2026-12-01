@@ -19,11 +19,8 @@ use praxis_filter::{
     HttpFilterContext, Request,
 };
 
-use super::{
-    request_body_filter::run_request_body,
-    request_filter::stream_buffer::{PreReadPass, PreReadStop},
-};
-use crate::http::pingora::context::PingoraRequestCtx;
+use super::request_filter::stream_buffer::{PreReadPass, PreReadStop};
+use crate::http::{exchange::request_body::run_request_body, pingora::context::PingoraRequestCtx};
 
 /// Legal read-only filter actions; release may repeat without releasing twice.
 #[derive(Clone, Copy, Debug)]

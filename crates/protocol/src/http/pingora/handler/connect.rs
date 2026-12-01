@@ -38,7 +38,6 @@ use tunnel::{TunnelCloseReason, TunnelStats, pump};
 use super::{
     body_util::BodyFilterOutput,
     inbound_admission::admit_inbound_session,
-    request_body_filter::run_request_body,
     request_filter::{
         header_mutations::apply_pre_read_mutations_to_request,
         pipeline::{PipelineResult, run_pipeline},
@@ -50,12 +49,15 @@ use super::{
     response_filter::run_response_filters,
 };
 use crate::{
-    http::pingora::{
-        context::PingoraRequestCtx,
-        convert::send_rejection_for,
-        metrics::{
-            ERROR_TYPE_DOWNSTREAM, ERROR_TYPE_FILTER_REJECT, ERROR_TYPE_INTERNAL, ERROR_TYPE_UPSTREAM_PROTOCOL,
-            ERROR_TYPE_UPSTREAM_UNAVAILABLE,
+    http::{
+        exchange::request_body::run_request_body,
+        pingora::{
+            context::PingoraRequestCtx,
+            convert::send_rejection_for,
+            metrics::{
+                ERROR_TYPE_DOWNSTREAM, ERROR_TYPE_FILTER_REJECT, ERROR_TYPE_INTERNAL, ERROR_TYPE_UPSTREAM_PROTOCOL,
+                ERROR_TYPE_UPSTREAM_UNAVAILABLE,
+            },
         },
     },
     tcp::proxy::{UPSTREAM_CONNECT_TIMEOUT, connect_resolved, find_private_addr},

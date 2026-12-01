@@ -31,9 +31,9 @@ use super::{
     failure::{Failure, FailureKind},
     service::Flight,
 };
-use crate::http::pingora::{
-    context::PingoraRequestCtx,
-    handler::request_body_filter::{RequestBodyHalt, run_request_body},
+use crate::http::{
+    exchange::request_body::{RequestBodyHalt, run_request_body},
+    pingora::context::PingoraRequestCtx,
 };
 
 // -----------------------------------------------------------------------------

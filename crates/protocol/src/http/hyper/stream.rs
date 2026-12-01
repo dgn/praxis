@@ -34,10 +34,10 @@ use super::{
 };
 use crate::http::{
     exchange::{
-        headers::strip_reserved_internal_header_map, passive_health::ErrorOrigin, response_trailer_filter,
-        response_trailers,
+        headers::strip_reserved_internal_header_map, passive_health::ErrorOrigin, response_body::run_response_body,
+        response_trailer_filter, response_trailers,
     },
-    pingora::{handler::response_body_filter::run_response_body, metrics},
+    pingora::metrics,
 };
 
 // -----------------------------------------------------------------------------

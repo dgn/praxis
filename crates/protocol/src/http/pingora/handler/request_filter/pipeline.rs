@@ -1771,7 +1771,7 @@ mod tests {
             .unwrap();
         let mut body = Some(Bytes::from_static(b"body"));
         assert!(
-            super::super::super::request_body_filter::run_request_body(pipeline, &mut body, true, &mut ctx)
+            crate::http::exchange::request_body::run_request_body(pipeline, &mut body, true, &mut ctx)
                 .await
                 .is_ok()
         );

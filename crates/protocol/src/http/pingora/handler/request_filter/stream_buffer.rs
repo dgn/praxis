@@ -625,14 +625,9 @@ mod tests {
                 assert_eq!(ctx.mutated_request_body_len, Some(size));
                 let mut forwarded = Some(bytes::Bytes::from_static(b"stale"));
                 assert!(
-                    super::super::super::request_body_filter::run_request_body(
-                        &pipeline,
-                        &mut forwarded,
-                        false,
-                        &mut ctx
-                    )
-                    .await
-                    .is_ok()
+                    crate::http::exchange::request_body::run_request_body(&pipeline, &mut forwarded, false, &mut ctx)
+                        .await
+                        .is_ok()
                 );
                 assert_eq!(
                     forwarded.unwrap_or_default(),

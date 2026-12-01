@@ -70,7 +70,7 @@ pub(crate) fn dispatch_synthetic_eof(
 ) -> Result<Option<Bytes>, String> {
     if !ctx.response_delivery_complete && pipeline.body_capabilities().needs_response_body {
         let mut body = None;
-        crate::http::pingora::handler::response_body_filter::run_response_body(pipeline, &mut body, true, ctx)?;
+        super::response_body::run_response_body(pipeline, &mut body, true, ctx)?;
         return Ok(body);
     }
     Ok(None)
