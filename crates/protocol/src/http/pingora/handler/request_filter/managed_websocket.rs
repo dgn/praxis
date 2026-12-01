@@ -18,13 +18,15 @@ use tokio::sync::{mpsc, oneshot};
 use tungstenite::{Message, protocol::frame::coding::CloseCode};
 
 use super::terminal_responses::prepare_terminal_response;
-use crate::http::pingora::{
-    context::PingoraRequestCtx,
-    convert::send_rejection_for,
-    handler::retry_util::release_retry_state,
-    local_upgrade::PreparedLocalWebSocket,
-    metrics,
-    websocket_session::{ReadEvent, WebSocketSession},
+use crate::http::{
+    exchange::retry::release_retry_state,
+    pingora::{
+        context::PingoraRequestCtx,
+        convert::send_rejection_for,
+        local_upgrade::PreparedLocalWebSocket,
+        metrics,
+        websocket_session::{ReadEvent, WebSocketSession},
+    },
 };
 
 /// Maximum lifetime of an experimental managed session.

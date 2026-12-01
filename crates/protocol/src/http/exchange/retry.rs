@@ -1,88 +1,35 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2024 Praxis Contributors
 
-//! Policy-aware retry decision engine.
+//! Policy-aware retry decision engine, shared by both backends.
 //!
-//! Retry logic lives on the Praxis side of the Pingora boundary: given
+//! Retry logic lives on the Praxis side of the backend boundary: given
 //! an upstream failure outcome, this engine decides whether to retry and
 //! how long to wait, applying the configured [`RetryPolicy`](praxis_core::config::RetryPolicy) (retriable
 //! conditions and backoff) against per-cluster [`ClusterRetryState`](praxis_core::retry::ClusterRetryState) so
 //! that retries cannot amplify upstream load without bound.
 
-#[cfg(test)]
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 #[cfg(test)]
 use praxis_core::config::{BackoffConfig, RetriableCondition};
-pub(super) use praxis_core::retry::RetryDecision;
-pub(in crate::http) use praxis_core::retry::RetryOutcome;
+pub(crate) use praxis_core::retry::{RetryDecision, RetryOutcome};
 #[cfg(test)]
 use praxis_core::retry::{compute_backoff, is_retriable};
 use praxis_core::{
     config::RetryPolicy,
-    retry::{ClusterRetryState, RetryAttempt},
+    retry::{AdmissionLease, ClusterRetryState, RetryAttempt},
 };
+use tracing::{debug, warn};
 
-use super::super::context::PingoraRequestCtx;
-
-// -----------------------------------------------------------------------------
-// Classification
-// -----------------------------------------------------------------------------
-
-/// Classify a Pingora error into a [`RetryOutcome`].
-#[cfg(feature = "pingora")]
-#[must_use]
-pub(super) fn classify_error(e: &pingora_core::Error) -> RetryOutcome {
-    use pingora_core::ErrorType;
-    match e.etype() {
-        ErrorType::ConnectError
-        | ErrorType::ConnectTimedout
-        | ErrorType::ConnectRefused
-        | ErrorType::ConnectNoRoute
-        | ErrorType::ConnectProxyFailure
-        | ErrorType::TLSHandshakeFailure
-        | ErrorType::TLSHandshakeTimedout => RetryOutcome::ConnectFailure,
-        ErrorType::ConnectionClosed => RetryOutcome::Reset,
-        ErrorType::H2Error => classify_h2_error(e),
-        ErrorType::H2Downgrade | ErrorType::InvalidH2 => RetryOutcome::RefusedStream,
-        ErrorType::HTTPStatus(code) => RetryOutcome::StatusCode(*code),
-        ErrorType::ReadError | ErrorType::ReadTimedout | ErrorType::WriteError | ErrorType::WriteTimedout => {
-            RetryOutcome::Reset
-        },
-        _ => RetryOutcome::Other,
-    }
-}
-
-/// Classify an `H2Error` by the underlying [`h2::Error`].
-///
-/// Only a `REFUSED_STREAM` reset guarantees the upstream did not process the
-/// request ([RFC 9113 Section 8.7]), so only that maps to
-/// [`RetryOutcome::RefusedStream`]. A GOAWAY or I/O failure is treated like a
-/// connection reset, and any other stream or connection error (for example
-/// `INTERNAL_ERROR` after the backend acted) is never retriable.
-///
-/// [`h2::Error`]: h2::Error
-/// [RFC 9113 Section 8.7]: https://datatracker.ietf.org/doc/html/rfc9113#section-8.7
-#[cfg(feature = "pingora")]
-fn classify_h2_error(e: &pingora_core::Error) -> RetryOutcome {
-    let Some(h2_error) = e.root_cause().downcast_ref::<h2::Error>() else {
-        return RetryOutcome::Other;
-    };
-    if h2_error.reason() == Some(h2::Reason::REFUSED_STREAM) {
-        RetryOutcome::RefusedStream
-    } else if h2_error.is_go_away() || h2_error.is_io() {
-        RetryOutcome::Reset
-    } else {
-        RetryOutcome::Other
-    }
-}
+use crate::http::pingora::{context::PingoraRequestCtx, metrics};
 
 // -----------------------------------------------------------------------------
 // Decision
 // -----------------------------------------------------------------------------
 
 /// A streamed writer's first output has no authoritative Pingora replay copy.
-pub(super) fn streaming_writer_cannot_replay(ctx: &PingoraRequestCtx) -> bool {
+pub(crate) fn streaming_writer_cannot_replay(ctx: &PingoraRequestCtx) -> bool {
     ctx.streaming_request_writer_ran
         && ctx.retained_pre_read_body.is_none()
         && ctx.retained_adapted_request_body.is_none()
@@ -91,7 +38,7 @@ pub(super) fn streaming_writer_cannot_replay(ctx: &PingoraRequestCtx) -> bool {
 /// Larger of the original input and the final authoritative representation.
 ///
 /// The adapted body, when present, supersedes the earlier canonical body.
-pub(super) fn replay_body_size(ctx: &PingoraRequestCtx) -> u64 {
+pub(crate) fn replay_body_size(ctx: &PingoraRequestCtx) -> u64 {
     let transformed = ctx
         .adapted_request_body_len
         .or(ctx.mutated_request_body_len)
@@ -107,7 +54,7 @@ pub(super) fn replay_body_size(ctx: &PingoraRequestCtx) -> u64 {
 /// Gathers the attempt facts from `ctx` and delegates to
 /// [`praxis_core::retry::should_retry`], which owns the guard sequence.
 #[must_use]
-pub(super) fn should_retry(
+pub(crate) fn should_retry(
     ctx: &PingoraRequestCtx,
     policy: &RetryPolicy,
     outcome: RetryOutcome,
@@ -124,6 +71,168 @@ pub(super) fn should_retry(
         elapsed: ctx.request_start.elapsed(),
     };
     praxis_core::retry::should_retry(&attempt, policy, outcome, budget)
+}
+
+// -----------------------------------------------------------------------------
+// Engine
+// -----------------------------------------------------------------------------
+
+/// Shared legacy-default retry policy for requests that carry none.
+pub(crate) fn legacy_default_policy() -> Arc<RetryPolicy> {
+    static LEGACY_DEFAULT: std::sync::LazyLock<Arc<RetryPolicy>> =
+        std::sync::LazyLock::new(|| Arc::new(RetryPolicy::legacy_default()));
+    Arc::clone(&LEGACY_DEFAULT)
+}
+
+/// Record an upstream failure classified as `outcome` and decide, under the
+/// request's retry policy, whether to retry it; the backend-neutral core of
+/// `handle_connect_failure`.
+///
+/// A `true` result has already counted the retry, armed its backoff and,
+/// under a configured policy, cleared the failed upstream for reselection.
+#[expect(clippy::too_many_lines, reason = "sequential guard checks")]
+pub(crate) fn connect_failure_retry(ctx: &mut PingoraRequestCtx, outcome: RetryOutcome) -> bool {
+    let cluster = ctx.metrics_cluster_shared.clone().unwrap_or_else(metrics::cluster_none);
+    if let Some(start) = ctx.upstream_connect_start.take() {
+        metrics::record_upstream_connect_duration(cluster.clone(), start.elapsed().as_secs_f64());
+    }
+    metrics::record_upstream_connect_failure(cluster.clone());
+
+    let policy = ctx.retry_policy.clone().unwrap_or_else(legacy_default_policy);
+    let decision = should_retry(ctx, &policy, outcome, budget_state(ctx));
+
+    match decision {
+        RetryDecision::Retry { backoff } => {
+            arm_retry(ctx, &policy, backoff);
+            let upstream_address = ctx
+                .upstream_for_retry
+                .as_ref()
+                .map_or("unknown", |u| u.address.as_ref());
+            debug!(
+                retries = ctx.retries,
+                max = policy.effective_max_retries(),
+                ?backoff,
+                upstream_address,
+                "retrying after connect failure"
+            );
+            true
+        },
+        RetryDecision::DoNotRetry => {
+            if ctx.retries > 0 {
+                warn!(
+                    retries = ctx.retries,
+                    max = policy.effective_max_retries(),
+                    upstream_address = ctx
+                        .upstream_for_retry
+                        .as_ref()
+                        .map_or("unknown", |u| u.address.as_ref()),
+                    "retry limit exhausted"
+                );
+            }
+            record_retry_exhausted_if_attempted(ctx, cluster);
+            // Pingora may mark some errors retriable by default; the caller
+            // clears the flag so the policy decision is authoritative.
+            false
+        },
+    }
+}
+
+/// Decide whether an upstream response `status` should be retried instead
+/// of forwarded; the backend-neutral core of `maybe_retry_response`.
+///
+/// A `true` result has already counted the retry, armed its backoff and,
+/// under a configured policy, cleared the failed upstream for reselection.
+pub(crate) fn response_status_retry(ctx: &mut PingoraRequestCtx, status: u16) -> bool {
+    let policy = ctx.retry_policy.clone().unwrap_or_else(legacy_default_policy);
+    let outcome = RetryOutcome::StatusCode(status);
+    let decision = should_retry(ctx, &policy, outcome, budget_state(ctx));
+    match decision {
+        RetryDecision::Retry { backoff } => {
+            arm_retry(ctx, &policy, backoff);
+            debug!(
+                status,
+                retries = ctx.retries,
+                max = policy.effective_max_retries(),
+                ?backoff,
+                "retrying after retriable response status"
+            );
+            true
+        },
+        RetryDecision::DoNotRetry => false,
+    }
+}
+
+/// Count an admitted retry: arm its backoff, remember the failed endpoint
+/// and, under a configured policy, clear it for reselection.
+fn arm_retry(ctx: &mut PingoraRequestCtx, policy: &RetryPolicy, backoff: Duration) {
+    ctx.retries += 1;
+    ctx.pending_backoff = Some(backoff);
+    // Legacy (unconfigured) policies keep the historical
+    // retry-same-endpoint behavior; only operator-configured
+    // policies opt into endpoint reselection.
+    ctx.reselect_on_retry = policy.configured;
+    if let Some(upstream) = ctx.upstream_for_retry.as_ref() {
+        let addr = Arc::clone(&upstream.address);
+        if !ctx.attempted_endpoints.iter().any(|e| e.as_ref() == addr.as_ref()) {
+            ctx.attempted_endpoints.push(addr);
+        }
+    }
+    // Under reselection, release the failed endpoint's in-flight
+    // counter and clear the saved upstream so upstream_peer picks an
+    // alternate host. Legacy same-endpoint retries keep the saved
+    // upstream (and its counter) for the next attempt.
+    if policy.configured {
+        clear_for_reselection(ctx);
+    }
+}
+
+/// The cluster counter the retry budget reads, when this request holds a
+/// lease on one.
+fn budget_state(ctx: &PingoraRequestCtx) -> Option<&ClusterRetryState> {
+    ctx.cluster_admission.as_deref().map(AdmissionLease::state)
+}
+
+/// Give the cluster admission slot and selected endpoint back, if still held.
+///
+/// Releasing a lease twice is a no-op, so this runs safely after a phase
+/// that already released, and after one that was cancelled before it could.
+pub(crate) fn release_retry_state(ctx: &mut PingoraRequestCtx) {
+    if let Some(lease) = ctx.cluster_admission.take()
+        && lease.release()
+        && ctx.filter_metadata.contains_key("lb.selected")
+        && let (Some(reselector), Some(upstream)) = (
+            ctx.endpoint_reselector.as_ref(),
+            ctx.upstream_for_retry.as_ref().or(ctx.upstream.as_ref()),
+        )
+    {
+        reselector.release(&upstream.address);
+    }
+}
+
+/// Release the failed endpoint's in-flight counter and clear the saved
+/// upstream so the next attempt reselects, keeping the SNI that attempt
+/// presented for the reselected upstream to reuse.
+fn clear_for_reselection(ctx: &mut PingoraRequestCtx) {
+    let failed = ctx.upstream_for_retry.take();
+    // Body hooks restore a copy here; it must not outlive the attempt's endpoint counter.
+    ctx.upstream = None;
+    if let Some(upstream) = failed.as_ref()
+        && let Some(reselector) = ctx.endpoint_reselector.as_ref()
+    {
+        reselector.release(&upstream.address);
+    }
+    ctx.prior_attempt_sni = failed
+        .as_ref()
+        .and_then(|upstream| upstream.tls.as_ref())
+        .and_then(|tls| tls.sni())
+        .map(Arc::from);
+}
+
+/// Record `result=exhausted` only when at least one retry was already attempted.
+fn record_retry_exhausted_if_attempted(ctx: &PingoraRequestCtx, cluster: ::metrics::SharedString) {
+    if ctx.retries > 0 {
+        metrics::record_upstream_retry(cluster, metrics::RETRY_RESULT_EXHAUSTED);
+    }
 }
 
 // -----------------------------------------------------------------------------
@@ -358,44 +467,5 @@ mod tests {
                 "original={original}, mutated={mutated:?}, adapted={adapted:?}"
             );
         }
-    }
-
-    #[cfg(feature = "pingora")]
-    fn h2_error_with_reason(reason: h2::Reason) -> pingora_core::BError {
-        pingora_core::Error::because(
-            pingora_core::ErrorType::H2Error,
-            "while reading h2 header",
-            h2::Error::from(reason),
-        )
-    }
-
-    #[cfg(feature = "pingora")]
-    #[test]
-    fn h2_refused_stream_is_refused_stream() {
-        assert_eq!(
-            classify_error(&h2_error_with_reason(h2::Reason::REFUSED_STREAM)),
-            RetryOutcome::RefusedStream,
-            "REFUSED_STREAM guarantees no processing and must classify as refused stream"
-        );
-    }
-
-    #[cfg(feature = "pingora")]
-    #[test]
-    fn h2_internal_error_is_not_refused_stream() {
-        assert_eq!(
-            classify_error(&h2_error_with_reason(h2::Reason::INTERNAL_ERROR)),
-            RetryOutcome::Other,
-            "a generic H2 stream error may follow processing and must not be retriable"
-        );
-    }
-
-    #[cfg(feature = "pingora")]
-    #[test]
-    fn h2_error_without_cause_is_other() {
-        assert_eq!(
-            classify_error(&pingora_core::Error::new(pingora_core::ErrorType::H2Error)),
-            RetryOutcome::Other,
-            "an H2 error with no h2 cause must not be assumed refused"
-        );
     }
 }

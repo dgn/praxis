@@ -23,9 +23,12 @@ use praxis_core::{
     egress::{EgressError, UpstreamPeerError},
 };
 
-use crate::http::pingora::{
-    handler::{fail_to_proxy::ProxyError as ClassifiedError, health_util::ErrorOrigin, retry::RetryOutcome},
-    metrics,
+use crate::http::{
+    exchange::retry::RetryOutcome,
+    pingora::{
+        handler::{fail_to_proxy::ProxyError as ClassifiedError, health_util::ErrorOrigin},
+        metrics,
+    },
 };
 
 // -----------------------------------------------------------------------------

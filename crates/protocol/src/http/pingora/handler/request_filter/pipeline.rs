@@ -649,7 +649,7 @@ mod tests {
     use praxis_filter::{BodyMode, Rejection};
 
     use super::*;
-    use crate::http::pingora::handler::{response_filter::run_response_filters, retry_util::release_retry_state};
+    use crate::http::{exchange::retry::release_retry_state, pingora::handler::response_filter::run_response_filters};
 
     /// Header mutation queued by the pre-read test.
     type TrustedHeaderMutation = praxis_filter::TrustedHeaderMutation;
@@ -1870,10 +1870,7 @@ mod tests {
         let pipeline = admission_cleanup_pipeline();
         let mut abandoned = Box::pin(body_filtered_attempt(&pipeline)).await;
         let lease = Arc::clone(abandoned.cluster_admission.as_ref().unwrap());
-        assert!(super::super::super::retry_util::response_status_retry(
-            &mut abandoned,
-            503
-        ));
+        assert!(crate::http::exchange::retry::response_status_retry(&mut abandoned, 503));
         assert!(
             abandoned.upstream_for_retry.is_none(),
             "the failed attempt is already released"

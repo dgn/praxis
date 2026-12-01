@@ -61,8 +61,6 @@ pub(in crate::http) mod response_filter;
 pub(in crate::http) mod response_trailer_filter;
 /// Response trailer hook: gRPC completion capture.
 pub(in crate::http) mod response_trailers;
-/// Policy-aware retry decision engine.
-pub(in crate::http) mod retry;
 /// Upstream peer selection hook.
 pub(in crate::http) mod upstream_peer;
 /// Upstream request transformation hook.
@@ -87,7 +85,8 @@ pub(in crate::http) mod health_util;
 pub(in crate::http) mod logging_util;
 /// Request metrics emission utilities.
 pub(in crate::http) mod metrics_util;
-/// Retry decision logic and state management.
+/// Pingora error classification for the retry engine.
+#[cfg(feature = "pingora")]
 pub(in crate::http) mod retry_util;
 /// Pingora HTTP/2 server option builders.
 #[cfg(feature = "pingora")]

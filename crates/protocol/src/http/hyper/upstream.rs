@@ -33,16 +33,18 @@ use super::{
     service::{Flight, ResponseAbort},
     upload::{Upload, UploadEnd},
 };
-use crate::http::pingora::{
-    context::PingoraRequestCtx,
-    handler::{
-        connected_to_upstream::{close_attempt, open_attempt_at},
-        health_util::ErrorOrigin,
-        retry_util::connect_failure_retry,
-        upstream_peer::prepare_attempt,
-        upstream_request::reseed_retry_body,
+use crate::http::{
+    exchange::retry::connect_failure_retry,
+    pingora::{
+        context::PingoraRequestCtx,
+        handler::{
+            connected_to_upstream::{close_attempt, open_attempt_at},
+            health_util::ErrorOrigin,
+            upstream_peer::prepare_attempt,
+            upstream_request::reseed_retry_body,
+        },
+        metrics,
     },
-    metrics,
 };
 
 // -----------------------------------------------------------------------------

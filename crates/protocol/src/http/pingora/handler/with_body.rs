@@ -38,12 +38,12 @@ use super::{
     metrics_util::emit_request_metrics,
     request_body_filter, request_filter, response_body_filter, response_filter, response_trailer_filter,
     response_trailers,
-    retry_util::{handle_connect_failure, release_retry_state},
+    retry_util::handle_connect_failure,
     span_util::record_response_span_attributes,
     upstream_peer, upstream_request, via,
 };
 use crate::http::{
-    exchange::ExchangeFault,
+    exchange::{ExchangeFault, retry::release_retry_state},
     pingora::{context::PingoraRequestCtx, metrics},
 };
 
@@ -529,8 +529,8 @@ impl ProxyHttp for PingoraHttpHandler {
         // switched the downstream to opaque tunnel mode after a 101.
         if ctx.fault.is_some_and(ExchangeFault::forbids_retry)
             || ctx.pending_rejection.is_some()
-            || super::retry::streaming_writer_cannot_replay(ctx)
-            || super::retry::replay_body_size(ctx) > praxis_core::config::MAX_RETRY_BODY_LIMIT_BYTES
+            || crate::http::exchange::retry::streaming_writer_cannot_replay(ctx)
+            || crate::http::exchange::retry::replay_body_size(ctx) > praxis_core::config::MAX_RETRY_BODY_LIMIT_BYTES
             || session.response_written().is_some_and(fail_to_proxy::is_final_response)
         {
             let mut e = e;

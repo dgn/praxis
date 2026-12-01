@@ -32,7 +32,7 @@ use super::{
     upstream::{Outcome, after_failure, record_attempt_failure, release},
 };
 use crate::http::{
-    exchange::{ExchangeFault, response_head},
+    exchange::{ExchangeFault, response_head, retry::response_status_retry},
     pingora::{
         context::PingoraRequestCtx,
         handler::{
@@ -41,7 +41,6 @@ use crate::http::{
             response_body_filter::run_response_body,
             response_filter::run_response_filters,
             response_trailers,
-            retry_util::response_status_retry,
             via::append_map_via,
         },
         metrics,

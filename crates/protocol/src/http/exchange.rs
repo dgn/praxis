@@ -10,6 +10,7 @@
 mod fault;
 pub(crate) mod passive_health;
 pub(crate) mod response_head;
+pub(crate) mod retry;
 #[cfg(feature = "pingora")]
 pub(crate) mod switch;
 

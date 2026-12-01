@@ -15,12 +15,11 @@ use tracing::{Instrument as _, Span};
 
 use super::service::Flight;
 use crate::http::{
-    exchange::passive_health,
+    exchange::{passive_health, retry::release_retry_state},
     pingora::handler::{
         health_util::record_passive_health_outcome,
         logging_util::{emit_completion_observers, logging_cleanup},
         metrics_util::emit_request_metrics_for,
-        retry_util::release_retry_state,
         span_util::record_response_span_status,
     },
 };
