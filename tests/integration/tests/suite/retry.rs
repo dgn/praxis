@@ -10,8 +10,8 @@ use std::{
 
 use praxis_core::{config::Config, connectivity::peer::seed_dns};
 use praxis_test_utils::{
-    Backend, TestCertificates, free_port, http_get, http_send, parse_status, simple_proxy_yaml,
-    start_backend_with_shutdown, start_proxy, start_reused_connection_kill_backend, start_tls_backend,
+    Backend, ProxyConfig, TestCertificates, free_port, http_get, http_send, parse_status, start_backend_with_shutdown,
+    start_proxy, start_reused_connection_kill_backend, start_tls_backend,
 };
 
 // -----------------------------------------------------------------------------
@@ -28,32 +28,6 @@ const SNI_RETRY_ENDPOINT: &str = "live.sni-retry.test";
 // -----------------------------------------------------------------------------
 // Utilities
 // -----------------------------------------------------------------------------
-
-fn cluster_yaml(proxy_port: u16, endpoints: &str, retry_policy: &str) -> String {
-    format!(
-        r#"
-listeners:
-  - name: default
-    address: "127.0.0.1:{proxy_port}"
-    filter_chains: [main]
-filter_chains:
-  - name: main
-    filters:
-      - filter: router
-        routes:
-          - path_prefix: "/"
-            cluster: "backend"
-      - filter: load_balancer
-        clusters:
-          - name: "backend"
-            endpoints:
-{endpoints}
-{retry_policy}
-insecure_options:
-  allow_private_endpoints: true
-"#
-    )
-}
 
 fn no_retry_policy() -> &'static str {
     r#"
@@ -80,14 +54,7 @@ fn status5xx_retry_policy() -> &'static str {
 #[test]
 fn disabled_retry_on_dead_backend_returns_502() {
     let dead_port = free_port();
-    let proxy_port = free_port();
-    let yaml = cluster_yaml(
-        proxy_port,
-        &format!("              - \"127.0.0.1:{dead_port}\""),
-        no_retry_policy(),
-    );
-    let config = Config::from_yaml(&yaml).unwrap();
-    let proxy = start_proxy(&config);
+    let proxy = ProxyConfig::to([dead_port]).cluster(no_retry_policy()).start();
 
     let (status, _body) = http_get(proxy.addr(), "/", None);
     assert_eq!(status, 502, "dead backend with retries disabled should return 502");
@@ -96,14 +63,7 @@ fn disabled_retry_on_dead_backend_returns_502() {
 #[test]
 fn disabled_retry_on_dead_backend_post_returns_502() {
     let dead_port = free_port();
-    let proxy_port = free_port();
-    let yaml = cluster_yaml(
-        proxy_port,
-        &format!("              - \"127.0.0.1:{dead_port}\""),
-        no_retry_policy(),
-    );
-    let config = Config::from_yaml(&yaml).unwrap();
-    let proxy = start_proxy(&config);
+    let proxy = ProxyConfig::to([dead_port]).cluster(no_retry_policy()).start();
 
     let raw = http_send(
         proxy.addr(),
@@ -118,16 +78,10 @@ fn disabled_retry_mixed_endpoints_can_return_502() {
     let dead_port = free_port();
     let live_port_guard = start_backend_with_shutdown("live-backend");
     let live_port = live_port_guard.port();
-    let proxy_port = free_port();
 
-    let yaml = cluster_yaml(
-        proxy_port,
-        &format!("              - \"127.0.0.1:{dead_port}\"\n              - \"127.0.0.1:{live_port}\""),
-        no_retry_policy(),
-    );
-
-    let config = Config::from_yaml(&yaml).unwrap();
-    let proxy = start_proxy(&config);
+    let proxy = ProxyConfig::to([dead_port, live_port])
+        .cluster(no_retry_policy())
+        .start();
 
     let mut saw_live = false;
     let mut saw_502 = false;
@@ -159,14 +113,12 @@ fn connect_retry_reaches_healthy_endpoint() {
     let dead_port = free_port();
     let live_port_guard = start_backend_with_shutdown("recovered");
     let live_port = live_port_guard.port();
-    let proxy_port = free_port();
 
     // Default (unset) retry policy: connect_failure only, max_retries 3.
     // Prefer the dead endpoint first so the initial attempt fails and retries.
-    let yaml = cluster_yaml(
-        proxy_port,
-        &format!("              - \"127.0.0.1:{dead_port}\"\n              - \"127.0.0.1:{live_port}\""),
-        r#"
+    let proxy = ProxyConfig::to([dead_port, live_port])
+        .cluster(
+            r#"
             load_balancer_strategy: round_robin
             retry_policy:
               max_retries: 3
@@ -175,10 +127,8 @@ fn connect_retry_reaches_healthy_endpoint() {
                 base_interval_ms: 1
                 max_interval_ms: 5
 "#,
-    );
-
-    let config = Config::from_yaml(&yaml).unwrap();
-    let proxy = start_proxy(&config);
+        )
+        .start();
 
     let (status, body) = http_get(proxy.addr(), "/", None);
     assert_eq!(
@@ -192,12 +142,10 @@ fn connect_retry_reaches_healthy_endpoint() {
 fn all_endpoints_down_still_returns_502_after_retries() {
     let dead_a = free_port();
     let dead_b = free_port();
-    let proxy_port = free_port();
 
-    let yaml = cluster_yaml(
-        proxy_port,
-        &format!("              - \"127.0.0.1:{dead_a}\"\n              - \"127.0.0.1:{dead_b}\""),
-        r#"
+    let proxy = ProxyConfig::to([dead_a, dead_b])
+        .cluster(
+            r#"
             retry_policy:
               max_retries: 2
               retriable_conditions: [connect_failure]
@@ -205,10 +153,8 @@ fn all_endpoints_down_still_returns_502_after_retries() {
                 base_interval_ms: 1
                 max_interval_ms: 5
 "#,
-    );
-
-    let config = Config::from_yaml(&yaml).unwrap();
-    let proxy = start_proxy(&config);
+        )
+        .start();
 
     let (status, _body) = http_get(proxy.addr(), "/", None);
     assert_eq!(
@@ -223,12 +169,10 @@ fn non_idempotent_post_does_not_retry_onto_alternate_host() {
     // never bound by other tests (unlike free_port races).
     let live_port_guard = start_backend_with_shutdown("should-not-reach");
     let live_port = live_port_guard.port();
-    let proxy_port = free_port();
 
-    let yaml = cluster_yaml(
-        proxy_port,
-        &format!("              - \"127.0.0.1:9\"\n              - \"127.0.0.1:{live_port}\""),
-        r#"
+    let proxy = ProxyConfig::to([9, live_port])
+        .cluster(
+            r#"
             load_balancer_strategy: round_robin
             retry_policy:
               max_retries: 3
@@ -237,10 +181,8 @@ fn non_idempotent_post_does_not_retry_onto_alternate_host() {
                 base_interval_ms: 1
                 max_interval_ms: 5
 "#,
-    );
-
-    let config = Config::from_yaml(&yaml).unwrap();
-    let proxy = start_proxy(&config);
+        )
+        .start();
 
     let raw = http_send(
         proxy.addr(),
@@ -257,12 +199,10 @@ fn non_idempotent_post_does_not_retry_onto_alternate_host() {
 fn allow_non_idempotent_post_retries_onto_alternate_host() {
     let live_port_guard = start_backend_with_shutdown("post-ok");
     let live_port = live_port_guard.port();
-    let proxy_port = free_port();
 
-    let yaml = cluster_yaml(
-        proxy_port,
-        &format!("              - \"127.0.0.1:9\"\n              - \"127.0.0.1:{live_port}\""),
-        r#"
+    let proxy = ProxyConfig::to([9, live_port])
+        .cluster(
+            r#"
             load_balancer_strategy: round_robin
             retry_policy:
               max_retries: 3
@@ -272,10 +212,8 @@ fn allow_non_idempotent_post_retries_onto_alternate_host() {
                 base_interval_ms: 1
                 max_interval_ms: 5
 "#,
-    );
-
-    let config = Config::from_yaml(&yaml).unwrap();
-    let proxy = start_proxy(&config);
+        )
+        .start();
 
     let raw = http_send(
         proxy.addr(),
@@ -296,16 +234,10 @@ fn allow_non_idempotent_post_retries_onto_alternate_host() {
 fn status_5xx_retry_reaches_healthy_backend() {
     let failing = Backend::status(503, "unavailable").start();
     let healthy = Backend::fixed("ok").start();
-    let proxy_port = free_port();
 
-    let yaml = cluster_yaml(
-        proxy_port,
-        &format!("              - \"127.0.0.1:{failing}\"\n              - \"127.0.0.1:{healthy}\""),
-        status5xx_retry_policy(),
-    );
-
-    let config = Config::from_yaml(&yaml).unwrap();
-    let proxy = start_proxy(&config);
+    let proxy = ProxyConfig::to([failing, healthy])
+        .cluster(status5xx_retry_policy())
+        .start();
 
     let (status, body) = http_get(proxy.addr(), "/", None);
     assert_eq!(status, 200, "503 should retry onto a healthy alternate host");
@@ -376,12 +308,9 @@ insecure_options:
 #[test]
 fn status_5xx_without_policy_is_forwarded() {
     let failing = Backend::status(503, "unavailable").start();
-    let proxy_port = free_port();
 
     // Legacy / default: connect_failure only — 503 must be forwarded.
-    let yaml = simple_proxy_yaml(proxy_port, failing);
-    let config = Config::from_yaml(&yaml).unwrap();
-    let proxy = start_proxy(&config);
+    let proxy = ProxyConfig::to([failing]).start();
 
     let (status, _) = http_get(proxy.addr(), "/", None);
     assert_eq!(status, 503, "without Status5xx, upstream 503 is forwarded");
@@ -423,10 +352,7 @@ fn reused_connection_failure_retries_idempotent_get_with_pingora_default_policy(
 #[test]
 fn sequential_requests_to_dead_backend_all_fail() {
     let dead_port = free_port();
-    let proxy_port = free_port();
-    let yaml = simple_proxy_yaml(proxy_port, dead_port);
-    let config = Config::from_yaml(&yaml).unwrap();
-    let proxy = start_proxy(&config);
+    let proxy = ProxyConfig::to([dead_port]).start();
 
     for i in 0..3 {
         let (status, _body) = http_get(proxy.addr(), "/", None);
@@ -523,14 +449,7 @@ fn reset_retry_policy(allow_non_idempotent: bool) -> String {
 /// The fixture fully reads the request before closing without a response.
 fn assert_reused_connection_retries_body(method: &str, retry_policy: &str) {
     let (backend, log) = start_reused_connection_kill_backend();
-    let proxy_port = free_port();
-    let yaml = cluster_yaml(
-        proxy_port,
-        &format!("              - \"127.0.0.1:{}\"", backend.port()),
-        retry_policy,
-    );
-    let config = Config::from_yaml(&yaml).unwrap();
-    let proxy = start_proxy(&config);
+    let proxy = ProxyConfig::to([backend.port()]).cluster(retry_policy).start();
 
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
@@ -587,14 +506,7 @@ fn assert_reused_connection_retries_body(method: &str, retry_policy: &str) {
 /// Exercise pooled GET replay under an explicit policy or Pingora's default.
 fn assert_reused_connection_retries_get(retry_policy: &str) {
     let (backend, log) = start_reused_connection_kill_backend();
-    let proxy_port = free_port();
-    let yaml = cluster_yaml(
-        proxy_port,
-        &format!("              - \"127.0.0.1:{}\"", backend.port()),
-        retry_policy,
-    );
-    let config = Config::from_yaml(&yaml).unwrap();
-    let proxy = start_proxy(&config);
+    let proxy = ProxyConfig::to([backend.port()]).cluster(retry_policy).start();
 
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {

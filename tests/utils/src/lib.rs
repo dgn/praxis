@@ -31,6 +31,7 @@ pub mod payload;
 pub mod process;
 pub mod process_metrics;
 pub mod proxy;
+pub mod scenario;
 pub mod tls_probe;
 
 pub use example_config::{allow_loopback_endpoints, example_config_path, load_example_config, patch_yaml};
@@ -52,3 +53,4 @@ pub use proxy::{
     start_reloadable_proxy, start_reloadable_proxy_with_registry, start_tls_proxy, start_tls_proxy_no_wait,
     start_tls_proxy_no_wait_with_registry,
 };
+pub use scenario::ProxyConfig;
