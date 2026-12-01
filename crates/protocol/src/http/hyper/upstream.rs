@@ -34,14 +34,14 @@ use super::{
     upload::{Upload, UploadEnd},
 };
 use crate::http::{
-    exchange::{passive_health::ErrorOrigin, retry::connect_failure_retry},
+    exchange::{
+        attempt_spans::{close_attempt, open_attempt_at},
+        passive_health::ErrorOrigin,
+        retry::connect_failure_retry,
+    },
     pingora::{
         context::PingoraRequestCtx,
-        handler::{
-            connected_to_upstream::{close_attempt, open_attempt_at},
-            upstream_peer::prepare_attempt,
-            upstream_request::reseed_retry_body,
-        },
+        handler::{upstream_peer::prepare_attempt, upstream_request::reseed_retry_body},
         metrics,
     },
 };

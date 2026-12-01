@@ -8,11 +8,10 @@
 //! `fail_to_connect` accepts a retry. That lifecycle lets failed dials have
 //! real client spans without fabricating a span after the failure.
 
-#[cfg(feature = "pingora")]
 use pingora_core::{protocols::Digest, upstreams::peer::HttpPeer};
-use tracing::Span;
 
 use super::super::context::PingoraRequestCtx;
+use crate::http::exchange::attempt_spans::{close_attempt, open_attempt_at};
 
 // -----------------------------------------------------------------------------
 // Execution
@@ -22,7 +21,6 @@ use super::super::context::PingoraRequestCtx;
 ///
 /// Called from `upstream_peer`, once a peer has been selected. Connection reuse
 /// and TLS details are recorded later by [`record_connected`].
-#[cfg(feature = "pingora")]
 pub(super) fn open_attempt(peer: &HttpPeer, ctx: &mut PingoraRequestCtx) {
     if ctx.request_span.is_disabled() {
         close_attempt(ctx);
@@ -32,25 +30,7 @@ pub(super) fn open_attempt(peer: &HttpPeer, ctx: &mut PingoraRequestCtx) {
     open_attempt_at(&address, port, ctx);
 }
 
-/// Open spans for an attempt at the upstream `address` and `port`; the
-/// backend-neutral core of `open_attempt`.
-pub(in crate::http) fn open_attempt_at(address: &str, port: u16, ctx: &mut PingoraRequestCtx) {
-    close_attempt(ctx);
-    if ctx.request_span.is_disabled() {
-        return;
-    }
-
-    let method = ctx
-        .request_snapshot
-        .as_ref()
-        .map_or("HTTP", |request| request.method.as_str());
-    let client_span = make_client_span(&ctx.request_span, method, address, port);
-    ctx.upstream_client_span = client_span.clone();
-    ctx.upstream_exchange_span = make_exchange_span(&client_span, address, port);
-}
-
 /// Record connection metadata after the dial succeeds or a pooled connection is reused.
-#[cfg(feature = "pingora")]
 pub(super) fn record_connected(reused: bool, digest: Option<&Digest>, ctx: &PingoraRequestCtx) {
     if ctx.upstream_client_span.is_disabled() {
         return;
@@ -67,7 +47,6 @@ pub(super) fn record_connected(reused: bool, digest: Option<&Digest>, ctx: &Ping
 }
 
 /// Record a bounded upstream error and close the failed attempt spans.
-#[cfg(feature = "pingora")]
 pub(super) fn record_attempt_failure(error: &pingora_core::Error, ctx: &mut PingoraRequestCtx) {
     if ctx.upstream_client_span.is_disabled() {
         return;
@@ -88,7 +67,6 @@ pub(super) fn record_attempt_failure(error: &pingora_core::Error, ctx: &mut Ping
 }
 
 /// Return a low-cardinality error type without exposing error context strings.
-#[cfg(feature = "pingora")]
 fn bounded_upstream_error_type(error: &pingora_core::ErrorType) -> String {
     use pingora_core::ErrorType;
     let error_type = match error {
@@ -110,55 +88,10 @@ fn bounded_upstream_error_type(error: &pingora_core::ErrorType) -> String {
     error_type.to_owned()
 }
 
-/// Drop the attempt's child spans, with the exchange ending before its client.
-pub(in crate::http) fn close_attempt(ctx: &mut PingoraRequestCtx) {
-    let exchange_span = std::mem::replace(&mut ctx.upstream_exchange_span, Span::none());
-    exchange_span.in_scope(|| {});
-    drop(exchange_span);
-    let client_span = std::mem::replace(&mut ctx.upstream_client_span, Span::none());
-    client_span.in_scope(|| {});
-    drop(client_span);
-}
-
-/// Create the HTTP client span for one proxy attempt.
-fn make_client_span(parent: &Span, method: &str, address: &str, port: u16) -> Span {
-    tracing::info_span!(
-        parent: parent,
-        "http_client_request",
-        "otel.name" = method,
-        "otel.kind" = "client",
-        "otel.status_code" = tracing::field::Empty,
-        "http.request.method" = method,
-        "http.response.status_code" = tracing::field::Empty,
-        "error.type" = tracing::field::Empty,
-        "server.address" = address,
-        "server.port" = port,
-        "upstream.connection.reused" = tracing::field::Empty,
-    )
-}
-
-/// Create the internal connection/exchange span below the attempt span.
-fn make_exchange_span(client_span: &Span, address: &str, port: u16) -> Span {
-    tracing::info_span!(
-        parent: client_span,
-        "upstream_exchange",
-        "otel.name" = "upstream_exchange",
-        "otel.status_code" = tracing::field::Empty,
-        "error.type" = tracing::field::Empty,
-        "upstream.address" = address,
-        "upstream.port" = port,
-        "upstream.connection.reused" = tracing::field::Empty,
-        "upstream.tls.version" = tracing::field::Empty,
-        "http.response.status_code" = tracing::field::Empty,
-        "http.response.body.size" = tracing::field::Empty,
-    )
-}
-
 /// Extract the upstream address string and port from an [`HttpPeer`].
 ///
 /// Inet sockets yield the IP string and port; other socket types
 /// yield `"unix"` and port 0.
-#[cfg(feature = "pingora")]
 fn peer_address_and_port(peer: &HttpPeer) -> (String, u16) {
     match peer._address.as_inet() {
         Some(inet) => (inet.ip().to_string(), inet.port()),
@@ -171,7 +104,6 @@ fn peer_address_and_port(peer: &HttpPeer) -> (String, u16) {
 // -----------------------------------------------------------------------------
 
 #[cfg(test)]
-#[cfg(feature = "pingora")]
 #[expect(clippy::allow_attributes, reason = "blanket test suppressions")]
 #[allow(
     clippy::unwrap_used,

@@ -649,7 +649,7 @@ mod tests {
     use praxis_filter::{BodyMode, Rejection};
 
     use super::*;
-    use crate::http::{exchange::retry::release_retry_state, pingora::handler::response_filter::run_response_filters};
+    use crate::http::exchange::{response_filters::run_response_filters, retry::release_retry_state};
 
     /// Header mutation queued by the pre-read test.
     type TrustedHeaderMutation = praxis_filter::TrustedHeaderMutation;

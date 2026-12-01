@@ -7,6 +7,7 @@
 //! what this module decides; rules about an exchange live here once, where
 //! they can be tested without a session.
 
+pub(crate) mod attempt_spans;
 pub(crate) mod body_util;
 mod fault;
 pub(crate) mod headers;
@@ -16,6 +17,7 @@ pub(crate) mod reply;
 pub(crate) mod request_body;
 pub(crate) mod request_metrics;
 pub(crate) mod response_body;
+pub(crate) mod response_filters;
 pub(crate) mod response_head;
 pub(crate) mod response_trailer_filter;
 pub(crate) mod response_trailers;

@@ -46,11 +46,10 @@ use super::{
         stream_buffer::{PreReadPass, PreReadStop},
         terminal_responses::{run_streaming_terminal_response, run_terminal_response},
     },
-    response_filter::run_response_filters,
 };
 use crate::{
     http::{
-        exchange::request_body::run_request_body,
+        exchange::{request_body::run_request_body, response_filters::run_response_filters},
         pingora::{
             context::PingoraRequestCtx,
             convert::send_rejection_for,

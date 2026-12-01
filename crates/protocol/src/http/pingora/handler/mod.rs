@@ -43,6 +43,7 @@ mod compression;
 #[cfg(feature = "forward-proxy")]
 pub(in crate::http) mod connect;
 /// Upstream connection established hook.
+#[cfg(feature = "pingora")]
 pub(in crate::http) mod connected_to_upstream;
 /// Structured error responses for fatal proxy errors.
 #[cfg(feature = "pingora")]
@@ -63,6 +64,7 @@ pub(in crate::http) mod request_filter;
 #[cfg(feature = "pingora")]
 pub(in crate::http) mod response_body_filter;
 /// Response filter hook.
+#[cfg(feature = "pingora")]
 pub(in crate::http) mod response_filter;
 /// Upstream peer selection hook.
 pub(in crate::http) mod upstream_peer;

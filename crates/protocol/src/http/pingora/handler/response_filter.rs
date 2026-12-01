@@ -9,23 +9,22 @@
 //! runs, then diffs the header map to sync additions, removals,
 //! and modifications back into Pingora's response object.
 
-#[cfg(feature = "pingora")]
 use std::{collections::hash_map::DefaultHasher, hash::Hasher as _};
 
 use praxis_filter::{FilterAction, FilterError, FilterPipeline};
-#[cfg(feature = "pingora")]
 use tracing::{error, warn};
 
-use super::{super::context::PingoraRequestCtx, body_util::clamp_body_mode_to_ceiling};
-#[cfg(feature = "pingora")]
 use super::{
-    super::convert::response_header_from_pingora, hop_by_hop::RemoveHeader as _, retry_util::maybe_retry_response,
+    super::{context::PingoraRequestCtx, convert::response_header_from_pingora},
+    hop_by_hop::RemoveHeader as _,
+    retry_util::maybe_retry_response,
 };
-use crate::http::exchange::response_head;
-#[cfg(feature = "pingora")]
-use crate::http::exchange::switch::{self, SwitchRefusal};
-#[cfg(feature = "pingora")]
-use crate::http::exchange::{headers, response_trailers};
+use crate::http::exchange::{
+    headers,
+    response_filters::run_response_filters,
+    response_head, response_trailers,
+    switch::{self, SwitchRefusal},
+};
 
 // -----------------------------------------------------------------------------
 // Response Filters
@@ -40,7 +39,6 @@ use crate::http::exchange::{headers, response_trailers};
 /// client.
 ///
 /// [RFC 9110]: https://datatracker.ietf.org/doc/html/rfc9110
-#[cfg(feature = "pingora")]
 #[expect(clippy::too_many_lines, reason = "linear response orchestration")]
 pub(super) async fn execute(
     pipeline: &FilterPipeline,
@@ -150,7 +148,6 @@ pub(super) async fn execute(
 }
 
 /// Run the response pipeline and capture the result plus header-modified flag.
-#[cfg(feature = "pingora")]
 async fn run_response_pipeline(
     pipeline: &FilterPipeline,
     ctx: &mut PingoraRequestCtx,
@@ -162,60 +159,6 @@ async fn run_response_pipeline(
             "request snapshot not set during response phase",
         )
     })
-}
-
-/// Run the response pipeline over `resp` and write its request-scoped state
-/// back to `ctx`, returning the result plus whether a filter reported a
-/// header change; `None` when no request snapshot exists. The
-/// backend-neutral core of `run_response_pipeline`.
-#[expect(clippy::too_many_lines, reason = "writeback destructuring")]
-pub(in crate::http) async fn run_response_filters(
-    pipeline: &FilterPipeline,
-    ctx: &mut PingoraRequestCtx,
-    resp: &mut praxis_filter::Response,
-) -> Option<(Result<FilterAction, FilterError>, bool)> {
-    let baseline_response_body_mode = ctx.response_body_mode;
-    let (
-        r,
-        headers_modified,
-        response_body_mode,
-        cluster,
-        extensions,
-        filter_metadata,
-        filter_state,
-        executed_branch_filters,
-        executed_indices,
-        body_done,
-        attempted_endpoints,
-    ) = {
-        let mut fctx = ctx.filter_context_for(pipeline, Some(resp))?;
-        let r = pipeline.execute_http_response(&mut fctx).await;
-        (
-            r,
-            fctx.response_headers_modified,
-            fctx.response_body_mode,
-            fctx.cluster,
-            fctx.extensions,
-            fctx.filter_metadata,
-            fctx.filter_state,
-            fctx.executed_branch_filters,
-            fctx.executed_filter_indices,
-            fctx.body_done_indices,
-            fctx.attempted_endpoints,
-        )
-    };
-    let headers_modified = response_head::strip_no_content_framing(resp) || headers_modified;
-    ctx.cluster = cluster;
-    ctx.response_body_mode =
-        clamp_body_mode_to_ceiling(response_body_mode, baseline_response_body_mode, pipeline.buffer_cap());
-    ctx.extensions = extensions;
-    ctx.filter_metadata = filter_metadata;
-    ctx.filter_state = filter_state;
-    ctx.cached_executed_branch_filters = executed_branch_filters;
-    ctx.cached_executed_filter_indices = executed_indices;
-    ctx.cached_body_done_indices = body_done;
-    ctx.attempted_endpoints = attempted_endpoints;
-    Some((r, headers_modified))
 }
 
 /// Map the filter pipeline result to a Pingora Result, restoring headers on success.
@@ -232,7 +175,6 @@ pub(in crate::http) async fn run_response_filters(
 ///
 /// [`HeaderMap`]: http::HeaderMap
 /// [`RespParts`]: http::response::Parts
-#[cfg(feature = "pingora")]
 #[expect(
     clippy::too_many_arguments,
     clippy::too_many_lines,
@@ -302,7 +244,6 @@ fn handle_response_result(
 /// depend on whether headers happened to change.
 ///
 /// [`RespParts`]: http::response::Parts
-#[cfg(feature = "pingora")]
 fn write_back_response(
     upstream_response: &mut pingora_http::ResponseHeader,
     resp: &mut praxis_filter::Response,
@@ -342,7 +283,6 @@ fn write_back_response(
 /// [`ResponseHeader`]: pingora_http::ResponseHeader
 /// [`HeaderMap`]: http::HeaderMap
 /// [`append_header`]: pingora_http::ResponseHeader::append_header
-#[cfg(feature = "pingora")]
 fn write_headers_to_pingora(src: &http::HeaderMap, status: http::StatusCode, dst: &mut pingora_http::ResponseHeader) {
     #[expect(clippy::expect_used, reason = "valid upstream status")]
     let mut rebuilt = pingora_http::ResponseHeader::build(status, Some(src.len())).expect("valid status");
@@ -367,7 +307,6 @@ fn write_headers_to_pingora(src: &http::HeaderMap, status: http::StatusCode, dst
 /// Header *values* are deliberately excluded: they are not part of the
 /// name map, so a value-only edit stays safe on the direct path and does
 /// not need to pay for a rebuild.
-#[cfg(feature = "pingora")]
 fn header_name_fingerprint(headers: &http::HeaderMap) -> u64 {
     let mut hasher = DefaultHasher::new();
     for (name, _value) in headers {
@@ -382,7 +321,6 @@ fn header_name_fingerprint(headers: &http::HeaderMap) -> u64 {
 // -----------------------------------------------------------------------------
 
 /// Fail a refused protocol switch with a final 502.
-#[cfg(feature = "pingora")]
 fn refuse_switch(ctx: &mut PingoraRequestCtx, refusal: SwitchRefusal) -> Box<pingora_core::Error> {
     ctx.fail_exchange(refusal.fault, refusal.code);
     let mut error = pingora_core::Error::explain(pingora_core::ErrorType::HTTPStatus(502), refusal.reason);
@@ -395,7 +333,6 @@ fn refuse_switch(ctx: &mut PingoraRequestCtx, refusal: SwitchRefusal) -> Box<pin
 // -----------------------------------------------------------------------------
 
 #[cfg(test)]
-#[cfg(feature = "pingora")]
 #[expect(clippy::allow_attributes, reason = "blanket test suppressions")]
 #[allow(
     clippy::unwrap_used,
