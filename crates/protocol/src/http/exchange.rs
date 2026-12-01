@@ -8,6 +8,7 @@
 //! they can be tested without a session.
 
 mod fault;
+pub(crate) mod passive_health;
 pub(crate) mod response_head;
 #[cfg(feature = "pingora")]
 pub(crate) mod switch;

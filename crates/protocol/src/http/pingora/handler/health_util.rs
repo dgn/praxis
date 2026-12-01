@@ -15,18 +15,11 @@ use praxis_core::health::PassiveTransition;
 use praxis_filter::FilterPipeline;
 
 use super::metrics;
-use crate::http::pingora::context::PingoraRequestCtx;
-
-/// Where the error that ended a request came from, as passive health and
-/// the circuit breaker see it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(in crate::http) enum ErrorOrigin {
-    /// The downstream client; says nothing about the endpoint.
-    Downstream,
-
-    /// The upstream, the proxy itself, or an unknown source.
-    Other,
-}
+pub(in crate::http) use crate::http::exchange::passive_health::ErrorOrigin;
+use crate::http::{
+    exchange::passive_health::{Observation, observe},
+    pingora::context::PingoraRequestCtx,
+};
 
 /// Record a passive health observation for the selected upstream endpoint.
 ///
@@ -67,36 +60,11 @@ pub(in crate::http) fn record_passive_health_outcome(
         return;
     };
 
-    // A request that never contacted the upstream carries no signal about the
-    // endpoint, so skip it. upstream_contacted is set once a peer is resolved
-    // and stays set across retries (unlike upstream_for_retry, which a retry
-    // clears to force reselection), so it distinguishes a genuine connect or
-    // read failure from a filter reject or a proxy-generated terminal response
-    // after endpoint selection, which would otherwise record a spurious
-    // observation against the untouched endpoint and skew a real failure
-    // streak.
-    if !ctx.upstream_contacted {
-        return;
-    }
-    let upstream_failed = ctx.upstream_response_status.is_some_and(|status| status >= 500);
-    if ctx.fault.is_some_and(|fault| !fault.blames_endpoint()) && !upstream_failed {
-        return;
-    }
-
-    // Classify the observation by the error's origin. A client-sourced
-    // (Downstream) error carries no signal about the endpoint, so when it
-    // arrives without an upstream response we skip the observation
-    // entirely: recording a failure would eject a healthy upstream, and
-    // recording a success would clear a real failure streak and mask a
-    // failing one. Upstream/Internal/Unset errors and 5xx responses count
-    // as failures (Internal/Unset are kept because a real endpoint failure
-    // is not always tagged Upstream, and missing one is worse here than an
-    // occasional false positive).
-    let is_downstream_error = error == Some(ErrorOrigin::Downstream);
-    if ended_by_client_origin(error, ctx.upstream_response_status) {
-        return;
-    }
-    let is_failure = upstream_failed || (error.is_some() && !is_downstream_error);
+    let is_failure = match observe(ctx.upstream_contacted, ctx.upstream_response_status, ctx.fault, error) {
+        Observation::Skip => return,
+        Observation::Success => false,
+        Observation::Failure => true,
+    };
     apply_passive_threshold(health, idx, cluster_name, is_failure);
 }
 
@@ -119,14 +87,7 @@ pub(super) fn record_hedge_attempt(
 /// circuit breaker may count it.
 #[cfg(feature = "pingora")]
 pub(super) fn ended_by_client(error: Option<&pingora_core::Error>, upstream_status: Option<u16>) -> bool {
-    ended_by_client_origin(error_origin(error), upstream_status)
-}
-
-/// Whether the request ended on the client side before the upstream
-/// answered, from the origin of the error that ended it; the
-/// backend-neutral core of `ended_by_client`.
-pub(in crate::http) fn ended_by_client_origin(error: Option<ErrorOrigin>, upstream_status: Option<u16>) -> bool {
-    upstream_status.is_none() && error == Some(ErrorOrigin::Downstream)
+    crate::http::exchange::passive_health::ended_by_client(error_origin(error), upstream_status)
 }
 
 /// The origin of a Pingora error, as passive health classifies it.

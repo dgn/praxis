@@ -14,12 +14,15 @@ use http::StatusCode;
 use tracing::{Instrument as _, Span};
 
 use super::service::Flight;
-use crate::http::pingora::handler::{
-    health_util::{ended_by_client_origin, record_passive_health_outcome},
-    logging_util::{emit_completion_observers, logging_cleanup},
-    metrics_util::emit_request_metrics_for,
-    retry_util::release_retry_state,
-    span_util::record_response_span_status,
+use crate::http::{
+    exchange::passive_health,
+    pingora::handler::{
+        health_util::record_passive_health_outcome,
+        logging_util::{emit_completion_observers, logging_cleanup},
+        metrics_util::emit_request_metrics_for,
+        retry_util::release_retry_state,
+        span_util::record_response_span_status,
+    },
 };
 
 // -----------------------------------------------------------------------------
@@ -50,7 +53,7 @@ async fn finish(flight: &mut Flight) {
     emit_request_metrics_for(flight.written_status, flight.method.as_str(), ctx);
     record_passive_health_outcome(pipeline, flight.error, ctx);
     release_retry_state(ctx);
-    ctx.ended_by_client = ended_by_client_origin(flight.error, ctx.upstream_response_status);
+    ctx.ended_by_client = passive_health::ended_by_client(flight.error, ctx.upstream_response_status);
     logging_cleanup(pipeline, ctx).await;
     emit_completion_observers(pipeline, flight.written_status, ctx);
 }
