@@ -37,14 +37,30 @@ Shared machinery both backends run over the request context:
 
 | Module | Does |
 | ------ | ---- |
-| `retry` | The retry engine: decide, arm the retry, release its state. |
+| `context` | `RequestCtx`, the per-request state. `pingora::context::PingoraRequestCtx` is the same type under its original name. |
+| `inbound_admission`, `max_forwards`, `path_traversal` | Admit or refuse an inbound request. |
+| `request_utils`, `request_head`, `pre_read`, `header_mutations`, `request_pipeline`, `body_handling` | The request phases: span, head filters, `StreamBuffer` pre-read, header mutations, the pipeline run. |
 | `request_body`, `response_body`, `response_filters`, `response_trailer_filter`, `body_util` | The body and response pipelines. |
+| `terminal_responses` | Prepare a response the proxy itself answers with. |
+| `upstream_attempt`, `upstream_request`, `retry` | Prepare an upstream attempt, and the retry engine. |
 | `response_trailers` | Capture how a gRPC call ended. |
 | `attempt_spans`, `spans`, `request_metrics`, `logging_util` | Spans, metrics and completion observers for one request. |
 
-A handler module that keeps the name of a moved one (`retry_util`,
-`health_util`, `via`, `request_body_filter`, ...) holds only the Pingora
-wrapper: it converts a Pingora session or error and calls `exchange`.
+## The boundary
+
+- The hyper backend imports nothing from `http::pingora`. It uses
+  `http::exchange`, `http::metrics` and `http::health`.
+- `http::exchange` imports nothing from `http::pingora` and names no
+  Pingora library type. A few items in it are compiled only for Pingora
+  because only that backend uses them yet (the upgrade faults, `switch`,
+  event-stream reframing, some context fields).
+- A handler module that keeps the name of a moved one (`retry_util`,
+  `health_util`, `via`, `request_body_filter`, `request_filter::pipeline`,
+  ...) holds the Pingora side only: functions that take a Pingora session,
+  error or header, and the tests that drive them. It re-exports the moved
+  rules so the hooks read as before.
+- Under a hyper build `http::pingora::handler` still exists, for one public
+  path: the upstream retry gate that integration tests arm.
 
 ## Adding a rule
 
@@ -56,24 +72,23 @@ A new way for the proxy to fail an exchange is a new `ExchangeFault`
 variant. Its policy methods are the only place that names it besides the
 site that raises it.
 
-## Not yet moved
+## Not yet done
 
-- `request_filter` (request head, pre-read body, terminal responses) and
-  `inbound_admission`: the request side, still shared from
-  `http::pingora::handler` and mixed with Pingora calls.
-- `upstream_peer::prepare_attempt` and the retry-body helpers in
-  `upstream_request`.
-- `PingoraRequestCtx`: the per-request state both backends share, still
-  named for one of them. `pending_rejection` and `rejection_cleanup_pending`
-  are Pingora's way of carrying a rejection across its error boundary and
-  belong to that adapter, not to the shared state.
+Moving code behind the boundary did not by itself turn every hook into
+translate, ask, act. What remains:
+
+- Most moved modules still take the whole `RequestCtx`. Only `fault`,
+  `response_head`, `switch`, `passive_health::observe`, `via` and `reply`
+  are decisions over plain values with table tests.
+- `RequestCtx` still carries Pingora's way of passing a rejection across
+  its error boundary (`pending_rejection`, `rejection_cleanup_pending`).
 - The error tables. Each backend maps its own error type to a client
   reply, a span label, a metric label and a retry outcome; a shared failure
   kind would let those four tables exist once.
 - The sub-request client in `praxis-core`, which hedged attempts and
   callouts use, applies its own copy of some of these rules.
-- The unit tests of the moved body pipelines still drive them through the
-  Pingora hooks.
+- Unit tests of the moved rules mostly stayed with the Pingora modules
+  they were written in, and run through Pingora types.
 
 ## Related
 
