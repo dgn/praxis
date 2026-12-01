@@ -54,8 +54,7 @@ pub(in crate::http) mod fail_to_proxy;
 pub(in crate::http) mod hop_by_hop;
 /// Pre-pipeline inbound request admission.
 pub(in crate::http) mod inbound_admission;
-/// Path dot-dot traversal detection.
-mod path_traversal;
+use crate::http::exchange::path_traversal;
 /// Request body filter hook.
 #[cfg(feature = "pingora")]
 pub(in crate::http) mod request_body_filter;

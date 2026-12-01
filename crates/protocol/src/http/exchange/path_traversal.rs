@@ -8,7 +8,7 @@
 
 /// Return true when any path segment is a `..` traversal segment,
 /// including percent-encoded dot variants (`%2e%2e`, `.%2e`, `%2e.`).
-pub(in crate::http) fn has_dot_dot_traversal(path: &str) -> bool {
+pub(crate) fn has_dot_dot_traversal(path: &str) -> bool {
     path.split('/').any(is_traversal_segment)
 }
 
