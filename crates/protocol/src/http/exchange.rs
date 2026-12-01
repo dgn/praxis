@@ -9,5 +9,7 @@
 
 mod fault;
 pub(crate) mod response_head;
+#[cfg(feature = "pingora")]
+pub(crate) mod switch;
 
 pub(crate) use fault::ExchangeFault;

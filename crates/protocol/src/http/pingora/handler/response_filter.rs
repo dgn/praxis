@@ -23,9 +23,9 @@ use super::{
     hop_by_hop::{self, RemoveHeader as _},
     retry_util::maybe_retry_response,
 };
-#[cfg(feature = "pingora")]
-use crate::http::exchange::ExchangeFault;
 use crate::http::exchange::response_head;
+#[cfg(feature = "pingora")]
+use crate::http::exchange::switch::{self, SwitchRefusal};
 
 // -----------------------------------------------------------------------------
 // Response Filters
@@ -56,37 +56,13 @@ pub(super) async fn execute(
             upstream_response.status.as_u16(),
         );
     }
-    if upstream_response.status == 101 && ctx.admitted_websocket.is_none() {
-        error!("upstream sent unsolicited 101 without matching request Upgrade header");
-        return Err(invalid_upgrade_response(
-            ctx,
-            ExchangeFault::UpstreamUpgrade,
-            "upgrade_unsolicited_101",
-            "unsolicited 101 response from upstream",
-        ));
-    }
-    let is_upgrade_response = upstream_response.status == 101;
-    if is_upgrade_response && upstream_response.version != http::Version::HTTP_11 {
-        return Err(invalid_upgrade_response(
-            ctx,
-            ExchangeFault::UpstreamUpgrade,
-            "upgrade_response_invalid",
-            "WebSocket switching requires HTTP/1.1",
-        ));
-    }
-    let upstream_handshake = ctx
-        .admitted_websocket
-        .as_ref()
-        .filter(|_| is_upgrade_response)
-        .map(|offer| crate::http::upgrade::validate_response(offer, &upstream_response.headers));
-    if let Some(Err(reason)) = upstream_handshake {
-        return Err(invalid_upgrade_response(
-            ctx,
-            ExchangeFault::UpstreamUpgrade,
-            "upgrade_response_invalid",
-            reason,
-        ));
-    }
+    let admitted = switch::admit_upstream(
+        upstream_response.status,
+        upstream_response.version,
+        &upstream_response.headers,
+        ctx.admitted_websocket.as_deref(),
+    );
+    let is_upgrade_response = admitted.map_err(|refusal| refuse_switch(ctx, refusal))?;
     super::upstream_response::strip_hop_by_hop_response(upstream_response, is_upgrade_response);
     upstream_response.strip_reserved_internal();
     let mut resp = response_header_from_pingora(upstream_response);
@@ -124,68 +100,14 @@ pub(super) async fn execute(
     if !pipeline.is_empty() {
         hop_by_hop::strip_reserved_internal_header_map(&mut resp.headers);
     }
-    if is_upgrade_response && resp.status != http::StatusCode::SWITCHING_PROTOCOLS {
-        return Err(invalid_upgrade_response(
-            ctx,
-            ExchangeFault::LocalUpgrade,
-            "upgrade_response_status_modified",
-            "a response filter changed the WebSocket switching status",
-        ));
-    }
-    if resp.status == http::StatusCode::SWITCHING_PROTOCOLS {
-        if !is_upgrade_response {
-            return Err(invalid_upgrade_response(
-                ctx,
-                ExchangeFault::LocalUpgrade,
-                "upgrade_synthesized_101",
-                "101 response was not accepted from the upstream",
-            ));
-        }
-        if [
-            "sec-websocket-accept",
-            "sec-websocket-protocol",
-            "sec-websocket-extensions",
-        ]
-        .iter()
-        .any(|name| upstream_response.headers.get_all(*name) != resp.headers.get_all(*name))
-        {
-            return Err(invalid_upgrade_response(
-                ctx,
-                ExchangeFault::LocalUpgrade,
-                "upgrade_response_invalid",
-                "a response filter changed WebSocket negotiation",
-            ));
-        }
-        if let Some(required) = FilterPipeline::required_body_processing_for_response(&ctx.extensions, &resp) {
-            warn!(
-                listener = %ctx.listener_name,
-                filter = required.filter_name(),
-                filter_id = required.filter_id(),
-                phase = required.phase(),
-                "WebSocket 101 refused because it would bypass required body processing"
-            );
-            return Err(invalid_upgrade_response(
-                ctx,
-                ExchangeFault::LocalUpgrade,
-                "upgrade_requires_body_processing",
-                "WebSocket 101 conflicts with required HTTP body processing",
-            ));
-        }
-        // The upstream request hook verified the transmitted offer. The response
-        // hooks can change only the response, whose negotiation must still match.
-        if let Err(reason) = crate::http::upgrade::validate_switch_headers(&resp.headers) {
-            warn!(
-                error = reason,
-                "upstream WebSocket response failed handshake validation"
-            );
-            return Err(invalid_upgrade_response(
-                ctx,
-                ExchangeFault::LocalUpgrade,
-                "upgrade_response_invalid",
-                reason,
-            ));
-        }
-    }
+    let admitted = switch::admit_filtered(
+        is_upgrade_response,
+        &upstream_response.headers,
+        &resp,
+        &ctx.extensions,
+        &ctx.listener_name,
+    );
+    admitted.map_err(|refusal| refuse_switch(ctx, refusal))?;
     // The pipeline ran, so the request snapshot exists; an upgrade response
     // is already bodyless by its upstream status.
     let no_body = is_bodyless
@@ -459,16 +381,11 @@ fn header_name_fingerprint(headers: &http::HeaderMap) -> u64 {
 // Utilities
 // -----------------------------------------------------------------------------
 
-/// Fail a malformed or otherwise inadmissible upstream upgrade with a 502.
+/// Fail a refused protocol switch with a final 502.
 #[cfg(feature = "pingora")]
-fn invalid_upgrade_response(
-    ctx: &mut PingoraRequestCtx,
-    fault: ExchangeFault,
-    code: &'static str,
-    reason: &'static str,
-) -> Box<pingora_core::Error> {
-    ctx.fail_exchange(fault, code);
-    let mut error = pingora_core::Error::explain(pingora_core::ErrorType::HTTPStatus(502), reason);
+fn refuse_switch(ctx: &mut PingoraRequestCtx, refusal: SwitchRefusal) -> Box<pingora_core::Error> {
+    ctx.fail_exchange(refusal.fault, refusal.code);
+    let mut error = pingora_core::Error::explain(pingora_core::ErrorType::HTTPStatus(502), refusal.reason);
     error.set_retry(false);
     error
 }
